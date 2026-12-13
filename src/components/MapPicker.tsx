@@ -1,42 +1,112 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { tr } from "../lib/i18n";
 import { useBodyScrollLock } from "../lib/scrollLock";
 import { darkStyle, loadTouristStyle } from "../lib/mapStyle";
 
+interface MapCenter {
+  lat: number;
+  lon: number;
+}
+
+const PREVIEW_ZOOM = 12;
+
 interface Props {
   open: boolean;
-  initial: { lat: number; lon: number };
+  initial: MapCenter;
+  fromPreview?: boolean;
   onCancel: () => void;
-  onConfirm: (lat: number, lon: number) => void;
+  onConfirm: (lat: number, lon: number, atInitialCenter: boolean) => void;
+}
+
+function createPickerMap(
+  container: HTMLDivElement,
+  center: MapCenter,
+  zoom: number,
+  interactive: boolean
+) {
+  const map = new maplibregl.Map({
+    container,
+    style: darkStyle,
+    center: [center.lon, center.lat],
+    zoom,
+    interactive,
+    attributionControl: interactive ? false : { compact: true },
+  });
+  let removed = false;
+  map.once("remove", () => {
+    removed = true;
+  });
+  loadTouristStyle()
+    .then((style) => {
+      if (!removed) map.setStyle(style);
+    })
+    .catch(() => {
+      /* fallback zůstane tmavý CARTO podklad */
+    });
+  return map;
+}
+
+export function MapPreview({ lat, lon }: MapCenter) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const [initial] = useState({ lat, lon });
+
+  useLayoutEffect(() => {
+    if (!containerRef.current) return;
+    let map: maplibregl.Map;
+    try {
+      map = createPickerMap(
+        containerRef.current,
+        initial,
+        PREVIEW_ZOOM,
+        false
+      );
+    } catch {
+      // Pokud WebGL není dostupné, zůstane přístupné tlačítko náhledu.
+      return;
+    }
+    mapRef.current = map;
+    map.getCanvas().setAttribute("aria-hidden", "true");
+    return () => {
+      mapRef.current = null;
+      map.remove();
+    };
+  }, [initial]);
+
+  useLayoutEffect(() => {
+    mapRef.current?.setCenter([lon, lat]);
+  }, [lat, lon]);
+
+  return <div className="locpick-preview-map" ref={containerRef} />;
 }
 
 // Výběr místa na mapě: MapLibre s pevným křížem uprostřed. Uživatel posouvá
 // mapou a potvrzením vezmeme střed (map.getCenter()).
-export default function MapPicker({ open, initial, onCancel, onConfirm }: Props) {
+export default function MapPicker({
+  open,
+  initial,
+  fromPreview,
+  onCancel,
+  onConfirm,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const initialCenter = useRef<maplibregl.LngLat | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const [center, setCenter] = useState<{ lat: number; lon: number }>(initial);
+  const [center, setCenter] = useState(initial);
 
   useEffect(() => {
     if (!open || !containerRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: darkStyle,
-      center: [initial.lon, initial.lat],
-      zoom: 9,
-      attributionControl: false,
-    });
+    const map = createPickerMap(
+      containerRef.current,
+      initial,
+      fromPreview ? PREVIEW_ZOOM : 9,
+      true
+    );
     mapRef.current = map;
-
-    // Turistický styl se načítá asynchronně – když je klíč k dispozici.
-    loadTouristStyle()
-      .then((s) => map.setStyle(s))
-      .catch(() => {
-        /* fallback zůstane tmavý CARTO podklad */
-      });
-
+    initialCenter.current = map.getCenter().wrap();
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
 
     const onMove = () => {
@@ -51,25 +121,36 @@ export default function MapPicker({ open, initial, onCancel, onConfirm }: Props)
       map.remove();
       mapRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, initial, fromPreview]);
 
   useBodyScrollLock(open);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onCancel]);
+    if (open) backRef.current?.focus({ preventScroll: true });
+  }, [open]);
 
   if (!open) return null;
 
+  function confirm() {
+    const position = mapRef.current?.getCenter();
+    const start = initialCenter.current;
+    if (!position || !start) return;
+    const longitudeDelta = Math.abs(position.wrap().lng - start.lng);
+    const atInitialCenter =
+      Math.abs(position.lat - start.lat) < 1e-7 &&
+      Math.min(longitudeDelta, Math.abs(360 - longitudeDelta)) < 1e-7;
+    onConfirm(position.lat, position.lng, atInitialCenter);
+  }
+
   return (
-    <div className="mappick" role="dialog" aria-modal="true">
+    <div
+      className="mappick"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tr("Vybrat na mapě")}
+    >
       <div className="mappick-head">
         <button
+          ref={backRef}
           type="button"
           className="mappick-back"
           onClick={onCancel}
@@ -93,7 +174,7 @@ export default function MapPicker({ open, initial, onCancel, onConfirm }: Props)
         <button
           type="button"
           className="mappick-confirm"
-          onClick={() => onConfirm(center.lat, center.lon)}
+          onClick={confirm}
         >
           {tr("Vybrat toto místo")}
         </button>

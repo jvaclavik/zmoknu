@@ -1019,11 +1019,12 @@ body::before {
 .locpick-sheet {
   position: relative;
   z-index: 1;
-  width: min(460px, 100%);
+  width: min(920px, 100%);
   /* Pevná výška, ať modál neposkakuje podle počtu výsledků; obsah se scrolluje. */
   height: min(80vh, 660px);
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto auto minmax(0, 1fr);
   background: var(--card-solid, #11161f);
   border: 1px solid var(--card-border);
   border-radius: 18px;
@@ -1031,6 +1032,7 @@ body::before {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 .locpick-head {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   padding: 14px 14px 8px 18px;
@@ -1053,6 +1055,7 @@ body::before {
   cursor: pointer;
 }
 .locpick-search {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1120,12 +1123,55 @@ body::before {
   height: 16px;
 }
 .locpick-body {
-  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   padding: 6px 10px 12px;
+}
+.locpick-preview {
+  position: relative;
+  min-height: 0;
+  margin: 10px 14px 14px 0;
+  border-radius: 12px;
+}
+.locpick-preview.is-visible {
+  background: var(--surface-0);
+  overflow: hidden;
+}
+.locpick-preview > .locpick-preview-map,
+.locpick-preview-open {
+  position: absolute;
+  inset: 0;
+}
+.locpick-preview-open {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  z-index: 1;
+}
+.locpick-preview-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.locpick-preview-open svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+.locpick-preview-toggle {
+  display: none;
+}
+@media (hover: none) {
+  .locpick-preview-toggle {
+    display: grid;
+  }
+  .locpick-preview-toggle[aria-expanded="true"] {
+    background: rgba(91, 182, 255, 0.14);
+  }
 }
 .locpick-section {
   margin-top: 4px;
@@ -8921,6 +8967,16 @@ html.radar-open body {
     border: none;
     border-radius: 0;
     padding-top: env(safe-area-inset-top);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .locpick-preview {
+    display: none;
+    height: min(32dvh, 240px);
+    margin: 0 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .locpick-preview.is-visible {
+    display: block;
   }
 }
 

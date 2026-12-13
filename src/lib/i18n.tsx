@@ -794,6 +794,8 @@ const EN: Record<string, string> = {
   "GPS souřadnice": "GPS coordinates",
   "Zobrazit počasí pro tyto souřadnice": "Show weather for these coordinates",
   "Vybrat na mapě": "Pick on map",
+  "Náhled mapy pro {name}": "Map preview for {name}",
+  "Otevřít mapu pro {name}": "Open map for {name}",
   "Vybrat toto místo": "Select this place",
   Vymazat: "Clear",
   "Hledám…": "Searching…",

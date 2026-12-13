@@ -1,5 +1,13 @@
 import posthog from "posthog-js";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { tr } from "../lib/i18n";
 import { reverseGeocode, searchLocations } from "../lib/openMeteo";
@@ -7,8 +15,26 @@ import { useBodyScrollLock } from "../lib/scrollLock";
 import type { GeoLocation } from "../types";
 import { sameLocation } from "./FavoritesBar";
 import LocationArrowGlyph from "./LocationArrowGlyph";
-// MapPicker tahá maplibre-gl – načteme ho až při otevření mapy.
-const MapPicker = lazy(() => import("./MapPicker"));
+// MapLibre načteme až při prvním použití náhledu nebo výběru na mapě.
+const loadMapPicker = () => import("./MapPicker");
+const MapPicker = lazy(loadMapPicker);
+const MapPreview = lazy(() =>
+  loadMapPicker().then(({ MapPreview }) => ({ default: MapPreview }))
+);
+
+interface LocationItem {
+  key: string;
+  location: GeoLocation;
+  run: () => void;
+}
+
+interface MapTarget {
+  initial: { lat: number; lon: number };
+  source?: Pick<LocationItem, "key" | "location">;
+}
+
+const PREVIEW_SHOW_DELAY = 100;
+const PREVIEW_HIDE_DELAY = 500;
 
 // Rozpozná zadané GPS souřadnice ve formátu „lat, lon" (desetinné stupně),
 // volitelně s příponou N/S/E/W. Vrací null, když to souřadnice nejsou.
@@ -37,6 +63,10 @@ function coordLabel(lat: number, lon: number): string {
 
 function favKey(f: GeoLocation): string {
   return `${f.latitude},${f.longitude}`;
+}
+
+function resultKey(location: GeoLocation): string {
+  return `r-${location.id}-${favKey(location)}`;
 }
 
 interface Props {
@@ -83,12 +113,22 @@ export default function SearchBar({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GeoLocation[]>([]);
   const [loading, setLoading] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapTarget, setMapTarget] = useState<MapTarget | null>(null);
+  const [preview, setPreview] = useState<{ key: string; pinned: boolean } | null>(
+    null
+  );
   // Právě přejmenovávané oblíbené místo (klíč lat,lon) + rozepsaný název.
   const [editingFav, setEditingFav] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const previewButtonRef = useRef<HTMLButtonElement>(null);
+  const mapButtonRef = useRef<HTMLButtonElement>(null);
+  const previewTimer = useRef<number>();
+  const restoreMapFocus = useRef<"preview" | "toolbar" | null>(null);
+  const previewId = useId();
   // Klávesová navigace (šipky nahoru/dolů + Enter) v seznamu míst.
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
@@ -101,18 +141,23 @@ export default function SearchBar({
       return;
     }
     setLoading(true);
+    let cancelled = false;
     const t = setTimeout(async () => {
       try {
         const r = await searchLocations(query);
+        if (cancelled) return;
         setResults(r);
         posthog.capture("location_searched", { results_count: r.length });
       } catch {
-        setResults([]);
+        if (!cancelled) setResults([]);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }, 300);
-    return () => clearTimeout(t);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [query]);
 
   // Po otevření panelu zaměříme input a vyčistíme starý dotaz. Na dotykových
@@ -125,9 +170,27 @@ export default function SearchBar({
     } else {
       setQuery("");
       setResults([]);
-      setMapOpen(false);
+      setMapTarget(null);
+      restoreMapFocus.current = null;
     }
   }, [open]);
+
+  useEffect(() => {
+    setPreview(null);
+    return () => window.clearTimeout(previewTimer.current);
+  }, [open, query]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (sheetRef.current) sheetRef.current.inert = mapTarget != null;
+    if (mapTarget || !restoreMapFocus.current) return;
+    const trigger =
+      restoreMapFocus.current === "preview"
+        ? previewButtonRef.current ?? inputRef.current
+        : mapButtonRef.current;
+    restoreMapFocus.current = null;
+    trigger?.focus({ preventScroll: true });
+  }, [open, mapTarget]);
 
   // Při změně dotazu / výsledků / otevření zrušíme zvýraznění.
   useEffect(() => {
@@ -150,7 +213,7 @@ export default function SearchBar({
   // co scrollovat), jinak touchmove zrušíme. Když je otevřená mapa, nezasahujeme
   // (mapa si musí ponechat vlastní gesta).
   useEffect(() => {
-    if (!open || mapOpen) return;
+    if (!open || mapTarget) return;
     const onTouchMove = (e: TouchEvent) => {
       const scroller = bodyRef.current;
       if (scroller && scroller.contains(e.target as Node)) {
@@ -160,12 +223,16 @@ export default function SearchBar({
     };
     document.addEventListener("touchmove", onTouchMove, { passive: false });
     return () => document.removeEventListener("touchmove", onTouchMove);
-  }, [open, mapOpen]);
+  }, [open, mapTarget]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (mapTarget) {
+        setMapTarget(null);
+        return;
+      }
       // Během přejmenování Escape zruší jen editaci, ne celý panel.
       if (editingFav) {
         setEditingFav(null);
@@ -175,7 +242,7 @@ export default function SearchBar({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, editingFav]);
+  }, [open, onClose, editingFav, mapTarget]);
 
   function pick(loc: GeoLocation) {
     posthog.capture("location_selected", {
@@ -202,7 +269,7 @@ export default function SearchBar({
     });
     onPushHistory(loc);
     onSelect(loc);
-    setMapOpen(false);
+    setMapTarget(null);
     onClose();
   }
 
@@ -217,8 +284,6 @@ export default function SearchBar({
     setEditingFav(null);
   };
 
-  if (!open) return null;
-
   const isSearching = query.trim().length >= 2;
   // Historie bez aktuálního místa (to je zobrazené výš samostatně).
   // Při „Moje poloha" necháme pojmenované místo v historii (Praha, Berlín…),
@@ -228,59 +293,203 @@ export default function SearchBar({
   );
 
   // Plochý seznam vybíratelných položek ve stejném pořadí, jak jsou vykreslené.
-  const navItems: { key: string; run: () => void }[] = [];
+  const navItems: LocationItem[] = [];
   if (isSearching && coords) {
     navItems.push({
       key: "coords",
+      location: {
+        latitude: coords.lat,
+        longitude: coords.lon,
+        name: coordLabel(coords.lat, coords.lon),
+      },
       run: () => pickCoords(coords.lat, coords.lon),
     });
   } else if (isSearching) {
     results.forEach((r) =>
-      navItems.push({ key: `r-${r.id}-${r.latitude}`, run: () => pick(r) })
+      navItems.push({ key: resultKey(r), location: r, run: () => pick(r) })
     );
   } else {
-    if (current) navItems.push({ key: "current", run: onClose });
+    if (current) {
+      navItems.push({ key: "current", location: current, run: onClose });
+    }
     recent.forEach((h) =>
       navItems.push({
-        key: `h-${h.latitude},${h.longitude}`,
+        key: `h-${favKey(h)}`,
+        location: h,
         run: () => pick(h),
       })
     );
-    if (!editingFav)
-      favorites.forEach((f) =>
-        navItems.push({ key: favKey(f), run: () => pick(f) })
+    favorites.forEach((f) => {
+      const key = favKey(f);
+      if (key !== editingFav) {
+        navItems.push({ key, location: f, run: () => pick(f) });
+      }
+    });
+  }
+
+  const previewItem = navItems.find((item) => item.key === preview?.key);
+  const hasPreviewItem = previewItem != null;
+  useEffect(() => {
+    if (preview && !hasPreviewItem) setPreview(null);
+  }, [preview, hasPreviewItem]);
+
+  useLayoutEffect(() => {
+    if (preview?.pinned) {
+      bodyRef.current
+        ?.querySelector('.locpick-preview-toggle[aria-expanded="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }, [preview]);
+
+  if (!open) return null;
+
+  function showPreview(key: string, delayed = false) {
+    window.clearTimeout(previewTimer.current);
+    const show = () => {
+      setPreview((previous) =>
+        previous?.key === key ? previous : { key, pinned: false }
       );
+    };
+    if (delayed && !previewItem) {
+      previewTimer.current = window.setTimeout(show, PREVIEW_SHOW_DELAY);
+    } else {
+      show();
+    }
+  }
+
+  function hidePreview() {
+    if (mapTarget) return;
+    window.clearTimeout(previewTimer.current);
+    if (preview && !preview.pinned) {
+      previewTimer.current = window.setTimeout(
+        () => setPreview(null),
+        PREVIEW_HIDE_DELAY
+      );
+    }
+  }
+
+  function openMap(item?: LocationItem) {
+    if (item) {
+      showPreview(item.key);
+    } else {
+      window.clearTimeout(previewTimer.current);
+      setPreview((previous) => (previous?.pinned ? previous : null));
+    }
+    restoreMapFocus.current = item ? "preview" : "toolbar";
+    setMapTarget({
+      initial: {
+        lat: item?.location.latitude ?? current?.latitude ?? 49.82,
+        lon: item?.location.longitude ?? current?.longitude ?? 15.47,
+      },
+      source: item && { key: item.key, location: item.location },
+    });
+  }
+
+  function confirmMap(lat: number, lon: number, atInitialCenter: boolean) {
+    const source = mapTarget?.source;
+    if (!source || !atInitialCenter) {
+      return pickCoords(lat, lon);
+    }
+    if (source.key === "coords") {
+      return pickCoords(source.location.latitude, source.location.longitude);
+    }
+    if (source.key === "current") {
+      onClose();
+      return;
+    }
+    pick(source.location);
+  }
+
+  function previewRow(key: string): React.HTMLAttributes<HTMLElement> {
+    return {
+      onPointerEnter: (e) => {
+        if (e.pointerType !== "touch") showPreview(key, true);
+      },
+      onPointerLeave: (e) => {
+        if (
+          e.pointerType !== "touch" &&
+          !e.currentTarget.querySelector(":focus-visible") &&
+          !previewRef.current?.querySelector(":focus-visible")
+        ) {
+          hidePreview();
+        }
+      },
+      onFocus: (e) => {
+        if (e.target.matches(".locpick-pick:focus-visible")) showPreview(key);
+      },
+      onBlur: (e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) hidePreview();
+      },
+      onKeyDown: (e) => {
+        if (e.key !== "Enter" || !e.shiftKey) return;
+        const item = navItems.find((entry) => entry.key === key);
+        if (!item) return;
+        e.preventDefault();
+        openMap(item);
+      },
+    };
+  }
+
+  function touchPreviewButton(key: string, name: string) {
+    const label = tr("Náhled mapy pro {name}", { name });
+    return (
+      <button
+        type="button"
+        className="locpick-mapbtn locpick-preview-toggle"
+        aria-label={label}
+        aria-expanded={previewItem?.key === key}
+        aria-controls={previewId}
+        onClick={() => {
+          window.clearTimeout(previewTimer.current);
+          setPreview((previous) =>
+            previous?.key === key ? null : { key, pinned: true }
+          );
+        }}
+      >
+        <MapGlyph />
+      </button>
+    );
   }
 
   const navCls = (key: string) => (activeKey === key ? " nav-active" : "");
 
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (navItems.length === 0) return;
-    if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const idx = navItems.findIndex((n) => n.key === activeKey);
-      setActiveKey(navItems[Math.min(navItems.length - 1, idx + 1)].key);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      const idx = navItems.findIndex((n) => n.key === activeKey);
-      setActiveKey(navItems[idx <= 0 ? 0 : idx - 1].key);
+      const next = e.key === "ArrowDown" ? idx + 1 : idx - 1;
+      const item = navItems[Math.min(navItems.length - 1, Math.max(0, next))];
+      setActiveKey(item.key);
+      showPreview(item.key);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      (navItems.find((n) => n.key === activeKey) ?? navItems[0]).run();
+      const item = navItems.find((n) => n.key === activeKey) ?? navItems[0];
+      if (e.shiftKey) openMap(item);
+      else item.run();
     }
   };
 
   return createPortal(
-    <div className="locpick" role="dialog" aria-modal="true">
+    <div
+      className="locpick"
+      role={mapTarget ? undefined : "dialog"}
+      aria-modal={mapTarget ? undefined : true}
+      aria-labelledby={mapTarget ? undefined : `${previewId}-title`}
+    >
       <button
         type="button"
         className="locpick-backdrop"
         aria-label={tr("Zavřít")}
+        disabled={mapTarget != null}
+        aria-hidden={mapTarget ? true : undefined}
         onClick={onClose}
       />
-      <div className="locpick-sheet">
+      <div className="locpick-sheet" ref={sheetRef}>
         <div className="locpick-head">
-          <h2 className="locpick-title">{title ?? tr("Vybrat místo")}</h2>
+          <h2 className="locpick-title" id={`${previewId}-title`}>
+            {title ?? tr("Vybrat místo")}
+          </h2>
           <button
             type="button"
             className="locpick-close"
@@ -300,7 +509,9 @@ export default function SearchBar({
             placeholder={tr("Adresa, vrchol nebo GPS…")}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onSearchKey}
+            onBlur={hidePreview}
             aria-label={tr("Hledat město")}
+            aria-keyshortcuts="Shift+Enter"
           />
           {query && (
             <button
@@ -319,7 +530,8 @@ export default function SearchBar({
             <button
               type="button"
               className="locpick-mapbtn"
-              onClick={() => setMapOpen(true)}
+              ref={mapButtonRef}
+              onClick={() => openMap()}
               aria-label={tr("Vybrat na mapě")}
               title={tr("Vybrat na mapě")}
             >
@@ -345,10 +557,14 @@ export default function SearchBar({
             <section className="locpick-section">
               <div className="locpick-label">{tr("GPS souřadnice")}</div>
               <ul className="locpick-list">
-                <li className={`locpick-row${navCls("coords")}`}>
+                <li
+                  className={`locpick-row${navCls("coords")}`}
+                  {...previewRow("coords")}
+                >
                   <button
                     type="button"
                     className="locpick-pick"
+                    aria-keyshortcuts="Shift+Enter"
                     onClick={() => pickCoords(coords.lat, coords.lon)}
                   >
                     <PinGlyph />
@@ -361,6 +577,7 @@ export default function SearchBar({
                       </span>
                     </span>
                   </button>
+                  {touchPreviewButton("coords", coordLabel(coords.lat, coords.lon))}
                 </li>
               </ul>
             </section>
@@ -375,14 +592,14 @@ export default function SearchBar({
                     const fav = favorites.some((f) => sameLocation(f, r));
                     return (
                       <li
-                        key={`${r.id}-${r.latitude}`}
-                        className={`locpick-row${navCls(
-                          `r-${r.id}-${r.latitude}`
-                        )}`}
+                        key={resultKey(r)}
+                        className={`locpick-row${navCls(resultKey(r))}`}
+                        {...previewRow(resultKey(r))}
                       >
                         <button
                           type="button"
                           className="locpick-pick"
+                          aria-keyshortcuts="Shift+Enter"
                           onClick={() => pick(r)}
                         >
                           {r.kind === "peak" ? <PeakGlyph /> : <PinGlyph />}
@@ -399,6 +616,7 @@ export default function SearchBar({
                             </span>
                           </span>
                         </button>
+                        {touchPreviewButton(resultKey(r), r.name)}
                         <button
                           type="button"
                           className={`locpick-star ${fav ? "on" : ""}`}
@@ -431,10 +649,14 @@ export default function SearchBar({
               {current && (
                 <section className="locpick-section">
                   <div className="locpick-label">{tr("Aktuální místo")}</div>
-                  <div className={`locpick-row${navCls("current")}`}>
+                  <div
+                    className={`locpick-row${navCls("current")}`}
+                    {...previewRow("current")}
+                  >
                     <button
                       type="button"
                       className="locpick-pick"
+                      aria-keyshortcuts="Shift+Enter"
                       onClick={onClose}
                     >
                       <PinGlyph active />
@@ -468,6 +690,7 @@ export default function SearchBar({
                         </span>
                       </span>
                     </button>
+                    {touchPreviewButton("current", current.name)}
                     <button
                       type="button"
                       className={`locpick-star ${isCurrentFav ? "on" : ""}`}
@@ -506,14 +729,14 @@ export default function SearchBar({
                       const fav = favorites.some((f) => sameLocation(f, h));
                       return (
                         <li
-                          key={`h-${h.latitude},${h.longitude}`}
-                          className={`locpick-row${navCls(
-                            `h-${h.latitude},${h.longitude}`
-                          )}`}
+                          key={`h-${favKey(h)}`}
+                          className={`locpick-row${navCls(`h-${favKey(h)}`)}`}
+                          {...previewRow(`h-${favKey(h)}`)}
                         >
                           <button
                             type="button"
                             className="locpick-pick"
+                            aria-keyshortcuts="Shift+Enter"
                             onClick={() => pick(h)}
                           >
                             <ClockGlyph />
@@ -526,6 +749,7 @@ export default function SearchBar({
                               </span>
                             </span>
                           </button>
+                          {touchPreviewButton(`h-${favKey(h)}`, h.name)}
                           <button
                             type="button"
                             className={`locpick-star ${fav ? "on" : ""}`}
@@ -561,6 +785,7 @@ export default function SearchBar({
                         <li
                           key={favKey(f)}
                           className={`locpick-row${navCls(favKey(f))}`}
+                          {...(editing ? {} : previewRow(favKey(f)))}
                         >
                           {editing ? (
                             <div className="locpick-rename">
@@ -601,6 +826,7 @@ export default function SearchBar({
                                 className={`locpick-pick ${
                                   active ? "active" : ""
                                 }`}
+                                aria-keyshortcuts="Shift+Enter"
                                 onClick={() => pick(f)}
                               >
                                 <StarGlyph filled />
@@ -608,6 +834,7 @@ export default function SearchBar({
                                   <span className="locpick-name">{f.name}</span>
                                 </span>
                               </button>
+                              {touchPreviewButton(favKey(f), f.name)}
                               <button
                                 type="button"
                                 className="locpick-edit"
@@ -645,18 +872,64 @@ export default function SearchBar({
             </>
           )}
         </div>
+        <div
+          className={`locpick-preview${previewItem ? " is-visible" : ""}`}
+          ref={previewRef}
+          id={previewId}
+          onPointerEnter={(e) => {
+            if (e.pointerType !== "touch") {
+              window.clearTimeout(previewTimer.current);
+            }
+          }}
+          onPointerLeave={(e) => {
+            if (
+              e.pointerType !== "touch" &&
+              !e.currentTarget.querySelector(":focus-visible")
+            ) {
+              hidePreview();
+            }
+          }}
+          onFocus={() => window.clearTimeout(previewTimer.current)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) hidePreview();
+          }}
+        >
+          {previewItem && (
+            <>
+              <button
+                type="button"
+                className="locpick-preview-open"
+                ref={previewButtonRef}
+                aria-label={tr("Otevřít mapu pro {name}", {
+                  name: previewItem.location.name,
+                })}
+                onClick={() => openMap(previewItem)}
+              >
+                <span className="mappick-crosshair" aria-hidden="true">
+                  <PinGlyph active />
+                </span>
+              </button>
+              {!mapTarget && (
+                <Suspense fallback={null}>
+                  <MapPreview
+                    lat={previewItem.location.latitude}
+                    lon={previewItem.location.longitude}
+                  />
+                </Suspense>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
-      {mapOpen && (
+      {mapTarget && (
         <Suspense fallback={null}>
           <MapPicker
             open
-            initial={{
-              lat: current?.latitude ?? 49.82,
-              lon: current?.longitude ?? 15.47,
-            }}
-            onCancel={() => setMapOpen(false)}
-            onConfirm={pickCoords}
+            initial={mapTarget.initial}
+            fromPreview={mapTarget.source != null}
+            onCancel={() => setMapTarget(null)}
+            onConfirm={confirmMap}
           />
         </Suspense>
       )}
