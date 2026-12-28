@@ -24,6 +24,8 @@ export const darkStyle: StyleSpecification = {
         "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
       ],
       tileSize: 256,
+      attribution:
+        '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://carto.com/attributions" target="_blank" rel="noopener">© CARTO</a>',
     },
   },
   layers: [{ id: "carto", type: "raster", source: "carto" }],
