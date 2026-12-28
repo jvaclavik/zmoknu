@@ -15,6 +15,7 @@ import { useBodyScrollLock } from "../lib/scrollLock";
 import type { GeoLocation } from "../types";
 import { sameLocation } from "./FavoritesBar";
 import LocationArrowGlyph from "./LocationArrowGlyph";
+import type { MapPreviewHandle } from "./MapPicker";
 // MapLibre načteme až při prvním použití náhledu nebo výběru na mapě.
 const loadMapPicker = () => import("./MapPicker");
 const MapPicker = lazy(loadMapPicker);
@@ -30,6 +31,7 @@ interface LocationItem {
 
 interface MapTarget {
   initial: { lat: number; lon: number };
+  initialZoom?: number;
   source?: Pick<LocationItem, "key" | "location">;
 }
 
@@ -124,6 +126,7 @@ export default function SearchBar({
   const sheetRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const previewMapRef = useRef<MapPreviewHandle>(null);
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const mapButtonRef = useRef<HTMLButtonElement>(null);
   const previewTimer = useRef<number>();
@@ -381,6 +384,10 @@ export default function SearchBar({
         lat: item?.location.latitude ?? current?.latitude ?? 49.82,
         lon: item?.location.longitude ?? current?.longitude ?? 15.47,
       },
+      initialZoom:
+        item && item.key === previewItem?.key
+          ? previewMapRef.current?.getZoom()
+          : undefined,
       source: item && { key: item.key, location: item.location },
     });
   }
@@ -912,8 +919,11 @@ export default function SearchBar({
               {!mapTarget && (
                 <Suspense fallback={null}>
                   <MapPreview
+                    ref={previewMapRef}
+                    locationKey={previewItem.key}
                     lat={previewItem.location.latitude}
                     lon={previewItem.location.longitude}
+                    wheelTarget={previewRef}
                   />
                 </Suspense>
               )}
@@ -928,6 +938,7 @@ export default function SearchBar({
             open
             initial={mapTarget.initial}
             fromPreview={mapTarget.source != null}
+            initialZoom={mapTarget.initialZoom}
             onCancel={() => setMapTarget(null)}
             onConfirm={confirmMap}
           />

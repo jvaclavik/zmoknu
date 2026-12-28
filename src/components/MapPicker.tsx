@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ForwardedRef,
+  type RefObject,
+} from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { tr } from "../lib/i18n";
@@ -10,12 +19,23 @@ interface MapCenter {
   lon: number;
 }
 
-const PREVIEW_ZOOM = 12;
+const PREVIEW_ZOOM = 8;
+const WHEEL_PIXELS_PER_ZOOM_LEVEL = 300;
+
+interface PreviewProps extends MapCenter {
+  locationKey: string;
+  wheelTarget: RefObject<HTMLDivElement>;
+}
+
+export interface MapPreviewHandle {
+  getZoom: () => number | undefined;
+}
 
 interface Props {
   open: boolean;
   initial: MapCenter;
   fromPreview?: boolean;
+  initialZoom?: number;
   onCancel: () => void;
   onConfirm: (lat: number, lon: number, atInitialCenter: boolean) => void;
 }
@@ -48,10 +68,15 @@ function createPickerMap(
   return map;
 }
 
-export function MapPreview({ lat, lon }: MapCenter) {
+export const MapPreview = forwardRef(function MapPreview(
+  { lat, lon, locationKey, wheelTarget }: PreviewProps,
+  ref: ForwardedRef<MapPreviewHandle>
+) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [initial] = useState({ lat, lon });
+
+  useImperativeHandle(ref, () => ({ getZoom: () => mapRef.current?.getZoom() }), []);
 
   useLayoutEffect(() => {
     if (!containerRef.current) return;
@@ -76,11 +101,31 @@ export function MapPreview({ lat, lon }: MapCenter) {
   }, [initial]);
 
   useLayoutEffect(() => {
-    mapRef.current?.setCenter([lon, lat]);
-  }, [lat, lon]);
+    mapRef.current?.jumpTo({ center: [lon, lat], zoom: PREVIEW_ZOOM });
+  }, [lat, lon, locationKey]);
+
+  useEffect(() => {
+    const target = wheelTarget.current;
+    if (!target) return;
+
+    const zoomOnWheel = (event: WheelEvent) => {
+      const map = mapRef.current;
+      const mode = event.deltaMode;
+      let pixels = event.deltaY;
+      if (!map || pixels === 0) return;
+
+      event.preventDefault();
+      if (mode === WheelEvent.DOM_DELTA_LINE) pixels *= 40;
+      if (mode === WheelEvent.DOM_DELTA_PAGE) pixels *= target.clientHeight;
+      map.setZoom(map.getZoom() - pixels / WHEEL_PIXELS_PER_ZOOM_LEVEL);
+    };
+
+    target.addEventListener("wheel", zoomOnWheel, { passive: false });
+    return () => target.removeEventListener("wheel", zoomOnWheel);
+  }, [wheelTarget]);
 
   return <div className="locpick-preview-map" ref={containerRef} />;
-}
+});
 
 // Výběr místa na mapě: MapLibre s pevným křížem uprostřed. Uživatel posouvá
 // mapou a potvrzením vezmeme střed (map.getCenter()).
@@ -88,6 +133,7 @@ export default function MapPicker({
   open,
   initial,
   fromPreview,
+  initialZoom,
   onCancel,
   onConfirm,
 }: Props) {
@@ -102,7 +148,7 @@ export default function MapPicker({
     const map = createPickerMap(
       containerRef.current,
       initial,
-      fromPreview ? PREVIEW_ZOOM : 9,
+      initialZoom ?? PREVIEW_ZOOM,
       true
     );
     mapRef.current = map;
@@ -121,7 +167,7 @@ export default function MapPicker({
       map.remove();
       mapRef.current = null;
     };
-  }, [open, initial, fromPreview]);
+  }, [open, initial, fromPreview, initialZoom]);
 
   useBodyScrollLock(open);
   useEffect(() => {
