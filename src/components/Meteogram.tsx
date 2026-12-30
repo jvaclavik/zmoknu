@@ -1,11 +1,15 @@
 import {
+  Fragment,
   useDeferredValue,
   useEffect,
+  startTransition,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -47,6 +51,7 @@ import { describeWeather } from "../lib/weatherCodes";
 import type { DailyPoint, HourlyPoint } from "../types";
 import { windBandColor } from "../lib/condColor";
 import { ClothIcon } from "./ClothIcon";
+import MeteogramNav from "./MeteogramNav";
 import WeatherIcon from "./WeatherIcon";
 
 interface Props {
@@ -59,6 +64,8 @@ interface Props {
   utcOffset?: number;
   /** Klik na název dne přepne vybraný den ve zbytku stránky. */
   onSelectDay?: (date: string) => void;
+  /** Donačte starší týden historie. */
+  onLoadPast?: () => void;
   /** Vnořený graf v režimu více meteogramů najednou. */
   embed?: boolean;
   parts?:
@@ -77,13 +84,15 @@ interface Props {
   soloTab?: Tab | null;
   /** Klik na hodnotu nad grafem nebo na název v nastavení. */
   onStat?: (t: Tab) => void;
+  /** Změna počtu dnů gestem nad grafem. */
+  onZoom?: (days: number, anchor: ZoomAnchor) => void;
   hideLegend?: boolean;
   hideIcons?: boolean;
   fixedTab?: Tab;
   plotWidth?: number;
   cursor?: number;
   onCursorChange?: (index: number) => void;
-  /** Začátek zobrazeného okna (YYYY-MM-DD). Drží se, dokud výběr dne zůstane uvnitř. */
+  /** Začátek zobrazeného okna (YYYY-MM-DD). */
   windowStart?: string;
   /** Hodnoty modelů pro legendu (model → hodnota). */
   modelValues?: Map<string, number>;
@@ -199,42 +208,80 @@ function useMgMaxDays(): number {
   return maxDays;
 }
 
-// Posun okna jen když vybraný den vypadne ven – jinak zůstává začátek stejný.
-// Začátek neseřezáváme na první hodinu dat: jinak výběr včerejška (nebo
-// hlubší historie) hned spadne zpět na „dnes“ a do historie nejde vstoupit.
-function meteogramWindowStart(
-  prev: string | null,
-  selected: string,
-  nDays: number,
-  hourly: HourlyPoint[]
-): string {
-  // Volající už počet dní omezil podle šířky okna.
-  const days = nDays;
-  const first = hourly[0]?.time.slice(0, 10);
-  const last = hourly[hourly.length - 1]?.time.slice(0, 10);
-
-  let start = prev;
-  if (start && first && last && (start < first || start > last)) {
-    start = null;
-  }
-  if (!start) start = selected;
-
-  const end = isoAddDays(start, days - 1);
-  if (selected < start) start = selected;
-  else if (selected > end) start = isoAddDays(selected, -(days - 1));
-
-  return start;
+/** Místo pod prsty na začátku pinch gesta – při změně počtu dnů se nehne. */
+interface ZoomAnchor {
+  /** První zobrazený den a jejich počet na začátku gesta. */
+  start: string;
+  days: number;
+  /** Vodorovná poloha v grafu (0–1). */
+  at: number;
 }
 
-function useMeteogramWindowStart(
-  hourly: HourlyPoint[],
+interface MgWindow {
+  start: string;
+  /** Den a počet dnů, se kterými okno naposledy počítalo. */
+  selected: string;
+  days: number;
+}
+
+// Kam patří okno po změně výběru, počtu dnů nebo načtených dat. K vybranému dni
+// se přisune jen při změně výběru (nebo když byl vidět a zúžením by zmizel) –
+// jinak si uživatel může tažením odjet, kam chce.
+function fitMeteogramWindow(
+  prev: MgWindow | null,
   selected: string,
-  nDays: number
-): string {
-  const prevRef = useRef<string | null>(null);
-  const start = meteogramWindowStart(prevRef.current, selected, nDays, hourly);
-  prevRef.current = start;
-  return start;
+  days: number,
+  dates: string[]
+): MgWindow {
+  const first = dates[0] ?? selected;
+  const last = dates[dates.length - 1] ?? selected;
+  const loaded = selected >= first && selected <= last;
+  let start = prev?.start ?? (loaded ? selected : first);
+
+  const wasVisible =
+    prev != null &&
+    selected >= prev.start &&
+    selected <= isoAddDays(prev.start, prev.days - 1);
+  if (loaded && (prev?.selected !== selected || wasVisible)) {
+    if (selected < start) start = selected;
+    else if (selected > isoAddDays(start, days - 1))
+      start = isoAddDays(selected, -(days - 1));
+  }
+
+  const maxStart = isoAddDays(last, -(days - 1));
+  if (start > maxStart) start = maxStart;
+  if (start < first) start = first;
+  // Den, který ještě není načtený, si necháme na příště.
+  return { start, days, selected: loaded ? selected : prev?.selected ?? "" };
+}
+
+function useMeteogramWindow(
+  dates: string[],
+  selected: string,
+  days: number
+): [string, (start: string, newDays?: number) => void] {
+  const [win, setWin] = useState<MgWindow | null>(null);
+  const fit = fitMeteogramWindow(win, selected, days, dates);
+  // Odvozený stav: srovnáme ho hned při vykreslení, ať neproblikne staré okno.
+  if (
+    fit.start !== win?.start ||
+    fit.selected !== win.selected ||
+    fit.days !== win.days
+  ) {
+    setWin(fit);
+  }
+  const setStart = useCallback(
+    (start: string, newDays?: number) => {
+      // S počtem dnů se okno mění naráz a hned. Bez něj by si výběr dne, který
+      // má po zúžení zmizet, okno zase přitáhl.
+      const apply = () =>
+        setWin((w) => (w ? { ...w, start, days: newDays ?? w.days } : w));
+      if (newDays != null) apply();
+      else startTransition(apply);
+    },
+    []
+  );
+  return [fit.start, setStart];
 }
 
 function clampExtremaY(
@@ -639,6 +686,45 @@ function legacyLayout(): { fixed: Tab[]; stats: Record<Tab, boolean> } {
 }
 const LEGACY_LAYOUT = legacyLayout();
 
+/** Co jde do grafu přidat. Jen u veličin, kde to pomáhá ho číst. */
+interface TabOpts {
+  /** Rozptyl alternativních předpovědí (světové modely). */
+  spread?: boolean;
+  /** Pruh srážek nahoře v grafu. */
+  rain?: boolean;
+}
+const SPREAD_TABS: Tab[] = ["temp", "feels", "precip", "wind"];
+const RAIN_TABS: Tab[] = [
+  "temp",
+  "feels",
+  "outfit",
+  "wind",
+  "cloud",
+  "pressure",
+];
+const SPREAD_DEFAULT: Tab[] = ["temp", "feels", "precip"];
+const RAIN_DEFAULT: Tab[] = ["temp", "feels", "outfit", "cloud"];
+/** Veličiny s vlastním nastavením (normál u teploty, UV bez oblačnosti…). */
+const OPTS_TABS = new Set<Tab>([...SPREAD_TABS, ...RAIN_TABS, "uv"]);
+/** Dřív byl jeden společný přepínač – kdo ho vypnul, má pásy dál vypnuté. */
+const LEGACY_SPREAD = localStorage.getItem("zmoknu.mgSpread") !== "false";
+
+function useTabOpts() {
+  const [raw, setRaw] = useStoredState<Partial<Record<Tab, TabOpts>>>(
+    "zmoknu.mgTabOpts",
+    {}
+  );
+  return {
+    spreadOn: (t: Tab) =>
+      SPREAD_TABS.includes(t) &&
+      (raw[t]?.spread ?? (LEGACY_SPREAD && SPREAD_DEFAULT.includes(t))),
+    rainOn: (t: Tab) =>
+      RAIN_TABS.includes(t) && (raw[t]?.rain ?? RAIN_DEFAULT.includes(t)),
+    setOpt: (t: Tab, patch: TabOpts) =>
+      setRaw((r) => ({ ...r, [t]: { ...r[t], ...patch } })),
+  };
+}
+
 /** Které grafy jsou vidět nastálo a které hodnoty se ukazují nad nimi. */
 function useMeteogramLayout() {
   const [tabOrderRaw, setTabOrder] = useStoredState<Tab[]>(
@@ -682,6 +768,7 @@ export function MeteogramBody({
   openTabs,
   soloTab,
   onStat,
+  onZoom,
   fixedTab,
   hideLegend = false,
   hideIcons = false,
@@ -707,10 +794,10 @@ export function MeteogramBody({
     []
   );
   const [modelSeries, setModelSeries] = useState<ModelSeries[]>([]);
-  const [showSpread, setShowSpread] = useStoredState<boolean>(
-    "zmoknu.mgSpread",
-    true
-  );
+  const { spreadOn, rainOn, setOpt } = useTabOpts();
+  const showRain = rainOn(chartTab);
+  // Veličina s rozbaleným nastavením v nabídce.
+  const [optsTab, setOptsTab] = useState<Tab | null>(null);
   const [spreadSeries, setSpreadSeries] = useState<ModelSeries[]>([]);
   const tabOrderRef = useRef(tabOrder);
   tabOrderRef.current = tabOrder;
@@ -877,8 +964,6 @@ export function MeteogramBody({
   // v nabídce zobrazení dat nebo pinch gestem nad grafem.
   const windowHours = viewDays * 24;
 
-  // Okno drží začátek, dokud vybraný den zůstane uvnitř. Mimo období se
-  // posune o minimum (výběr na začátek / konec okna).
   const points = useMemo(() => {
     const base = windowStartProp || activeDate || todayStr;
     let start = hourly.findIndex(
@@ -892,19 +977,22 @@ export function MeteogramBody({
 
   const activeMissing = useMemo(() => {
     if (!activeDate || !points.length) return false;
-    return !points.some((p) => p.time.slice(0, 10) === activeDate);
-  }, [activeDate, points]);
+    // Den mimo zobrazené okno je v pořádku, hlásíme jen den bez dat.
+    return !hourly.some((h) => h.time.slice(0, 10) === activeDate);
+  }, [activeDate, points, hourly]);
 
   const isCloud = chartTab === "cloud";
   const isPrecip = chartTab === "precip";
   const onlyCloud = shownTabs.every((t) => t === "cloud");
   const isCompactPlot = multiMode && parts === "plot";
   // Jediný graf v zásobníku (dočasně zobrazený) dostane plnou výšku.
-  const layoutH = isCompactPlot && shownTabs.length > 1 ? 176 : H;
-  const layoutTopPad = isCompactPlot ? 8 : TOP_PAD;
+  const layoutH = isCompactPlot && shownTabs.length > 1 ? 192 : H;
+  // V zásobníku je nahoře vlastní řádek pro název grafu, ať nepřekrývá křivku.
+  const layoutTopPad = isCompactPlot ? 24 : TOP_PAD;
   const layoutMiniH = isCompactPlot ? 26 : MINI_H;
   const layoutCurveBottom = isCompactPlot ? layoutH - 4 : CURVE_BOTTOM;
-  const layoutCurveTop = isPrecip ? layoutTopPad : layoutTopPad + layoutMiniH;
+  // Bez pruhu srážek připadne jeho místo křivce.
+  const layoutCurveTop = showRain ? layoutTopPad + layoutMiniH : layoutTopPad;
   const layoutPrecipBaseline = layoutH - 4;
   // Svislé linky („teď", kurzor) a denní pruhy vedeme v zásobníku grafů
   // přes celou výšku dlaždice, ať na sebe grafy navazují bez mezer a
@@ -975,10 +1063,7 @@ export function MeteogramBody({
 
   // Pás nejistoty (alternate predictions): stáhni globální modely pro teplotu
   // / pocitovou a z jejich rozptylu vykresli pásmo kolem hlavní čáry.
-  const spreadEnabled =
-    needsChartFetch &&
-    showSpread &&
-    (chartTab === "temp" || chartTab === "feels" || chartTab === "precip");
+  const spreadEnabled = needsChartFetch && spreadOn(chartTab);
   useEffect(() => {
     if (!needsChartFetch || !spreadEnabled || lat == null || lon == null) {
       setSpreadSeries([]);
@@ -1235,6 +1320,97 @@ export function MeteogramBody({
           />
         )}
       </g>
+    );
+  };
+
+  // Nastavení jedné veličiny, rozbalené pod jejím řádkem v nabídce.
+  const renderTabOpts = (t: Tab) => {
+    const toggle = (
+      label: string,
+      checked: boolean,
+      onChange: (on: boolean) => void,
+      extra?: ReactNode
+    ) => (
+      <label className="mg-view-toggle">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span>{label}</span>
+        {extra}
+      </label>
+    );
+    return (
+      <div className="mg-view-opts">
+        {RAIN_TABS.includes(t) &&
+          toggle(tr("Srážky v grafu"), rainOn(t), (rain) => setOpt(t, { rain }))}
+        {SPREAD_TABS.includes(t) &&
+          toggle(
+            tr("Alternativní předpovědi"),
+            spreadOn(t),
+            (spread) => setOpt(t, { spread }),
+            <InfoHint
+              text={tr(
+                "Plocha ukazuje rozpětí světových modelů v danou hodinu. Úzká = shoda, široká = modely se rozcházejí a předpověď je méně jistá."
+              )}
+            />
+          )}
+        {t === "temp" &&
+          toggle(
+            tr("Historický normál (30 let)"),
+            showNormal,
+            setShowNormal,
+            <>
+              {showNormal && normalLoading && (
+                <span
+                  className="spinner mg-view-spinner"
+                  role="status"
+                  aria-label={tr("Načítám…")}
+                />
+              )}
+              <InfoHint
+                text={tr(
+                  "Průměrná teplota pro daný den z let 2010–2024 (NASA POWER)."
+                )}
+              />
+            </>
+          )}
+        {t === "temp" && showNormal && normalError && (
+          <div className="mg-view-hint mg-view-hint-error" role="alert">
+            {tr(
+              "Historický normál se nepodařilo načíst. Zkus to prosím znovu."
+            )}
+          </div>
+        )}
+        {t === "uv" &&
+          toggle(tr("UV bez oblačnosti"), showUvClearSky, setShowUvClearSky)}
+        {t === "outfit" && (
+          <>
+            <div className="mg-view-activity-head">
+              <span>{tr("Aktivita")}</span>
+              <div className="mg-view-activity-btns">
+                {(["sit", "walk", "run"] as Activity[]).map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    className={`mg-view-act ${activity === a ? "active" : ""}`}
+                    onClick={() => setActivity(a)}
+                    aria-pressed={activity === a}
+                  >
+                    {tr(ACTIVITY_LABEL[a])}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mg-view-hint">
+              {tr(
+                "V pohybu je člověku tepleji. Aktivita posune pocitovou teplotu, ze které se oblečení skládá (sdílí se s kartou „Co si vzít na sebe“)."
+              )}
+            </div>
+          </>
+        )}
+      </div>
     );
   };
 
@@ -2248,6 +2424,26 @@ export function MeteogramBody({
   daysRef.current = viewDays;
   const maxDaysRef = useRef(maxDays);
   maxDaysRef.current = maxDays;
+  // Kotvu bereme jednou za gesto, ať se místo pod prsty zaokrouhlováním neposouvá.
+  const zoomAnchor = useRef<ZoomAnchor | null>(null);
+  const setZoomAnchor = (clientX: number) => {
+    const rect = plotRef.current?.getBoundingClientRect();
+    zoomAnchor.current =
+      rect?.width && windowStartProp
+        ? {
+            start: windowStartProp,
+            days: viewDays,
+            at: Math.min(0.999, Math.max(0, (clientX - rect.left) / rect.width)),
+          }
+        : null;
+  };
+  const zoomTo = (n: number) => {
+    if (n === daysRef.current) return;
+    if (onZoom && zoomAnchor.current) onZoom(n, zoomAnchor.current);
+    else setDays(n);
+  };
+  const zoomRef = useRef({ setZoomAnchor, zoomTo });
+  zoomRef.current = { setZoomAnchor, zoomTo };
 
   // Krátká nápověda o úrovni detailu při zoomu (např. „3 dny").
   const [daysHint, setDaysHint] = useState<number | null>(null);
@@ -2319,10 +2515,16 @@ export function MeteogramBody({
     const el = plotRef.current;
     if (!el) return;
     let accum = 0;
+    let lastAt = -Infinity;
     const STEP = 18; // citlivost gesta
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return; // jen pinch / ctrl+kolečko, běžný scroll necháme
       e.preventDefault();
+      if (e.timeStamp - lastAt > 400) {
+        zoomRef.current.setZoomAnchor(e.clientX);
+        accum = 0;
+      }
+      lastAt = e.timeStamp;
       accum += e.deltaY;
       let next = daysRef.current;
       if (accum <= -STEP) {
@@ -2333,14 +2535,15 @@ export function MeteogramBody({
         next = Math.min(maxDaysRef.current, daysRef.current + 1); // sevření = oddálit
       }
       if (next !== daysRef.current) {
-        setDays(next);
+        zoomRef.current.zoomTo(next);
         showDaysHintRef.current(next);
       }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [setDays, parts]);
+  }, [parts]);
 
+  const hasPoints = points.length > 0;
   // Pinch na telefonu: Pointer Events na iOS při 2. prstu často pošlou
   // pointercancel (touch-action: pan-y) a gesto spadne. TouchEvent.touches
   // drží oba prsty v jedné události; preventDefault zastaví scroll i cancel.
@@ -2363,7 +2566,35 @@ export function MeteogramBody({
       );
     };
 
+    // Prvek pod prstem může při překreslení zmizet z grafu. Jeho dotyky pak do
+    // grafu nedoputují, proto je po dobu gesta posloucháme přímo na něm.
+    const targets = new Set<EventTarget>();
+    const onDetachedMove = (e: Event) => {
+      if (!el.contains(e.currentTarget as Node)) onMove(e as TouchEvent);
+    };
+    const onDetachedEnd = (e: Event) => {
+      if (!el.contains(e.currentTarget as Node)) onEnd(e as TouchEvent);
+    };
+    const followTargets = (touches: TouchList) => {
+      for (const { target } of [...touches]) {
+        if (targets.has(target)) continue;
+        targets.add(target);
+        target.addEventListener("touchmove", onDetachedMove, { passive: false });
+        target.addEventListener("touchend", onDetachedEnd);
+        target.addEventListener("touchcancel", onDetachedEnd);
+      }
+    };
+    const releaseTargets = () => {
+      for (const target of targets) {
+        target.removeEventListener("touchmove", onDetachedMove);
+        target.removeEventListener("touchend", onDetachedEnd);
+        target.removeEventListener("touchcancel", onDetachedEnd);
+      }
+      targets.clear();
+    };
+
     const begin = (touches: TouchList) => {
+      followTargets(touches);
       pressing.current = false;
       touchAxis.current = null;
       touchStart.current = null;
@@ -2378,6 +2609,9 @@ export function MeteogramBody({
         startDist: dist2(touches),
         startDays: daysRef.current,
       };
+      zoomRef.current.setZoomAnchor(
+        (touches[0].clientX + touches[1].clientX) / 2
+      );
       el.style.touchAction = "none";
       showDaysHintRef.current(daysRef.current);
     };
@@ -2397,7 +2631,7 @@ export function MeteogramBody({
       const next = nextPinchDays(p, dist2(e.touches), maxDaysRef.current);
       if (next) {
         pinch.current = next;
-        if (next.startDays !== daysRef.current) setDays(next.startDays);
+        zoomRef.current.zoomTo(next.startDays);
         showDaysHintRef.current(next.startDays);
       } else {
         showDaysHintRef.current(daysRef.current);
@@ -2414,6 +2648,8 @@ export function MeteogramBody({
         el.style.touchAction = "";
       }
       if (e.touches.length === 0) {
+        releaseTargets();
+        pointers.current.clear();
         pressing.current = false;
         touchAxis.current = null;
         touchStart.current = null;
@@ -2430,6 +2666,7 @@ export function MeteogramBody({
     el.addEventListener("gesturechange", preventGesture);
     el.addEventListener("gestureend", preventGesture);
     return () => {
+      releaseTargets();
       el.removeEventListener("touchstart", onStart, opts);
       el.removeEventListener("touchmove", onMove, opts);
       el.removeEventListener("touchend", onEnd, true);
@@ -2438,7 +2675,8 @@ export function MeteogramBody({
       el.removeEventListener("gesturechange", preventGesture);
       el.removeEventListener("gestureend", preventGesture);
     };
-  }, [setDays, parts, points.length]);
+    // Jen jestli graf je – změna počtu dnů nesmí rozdělané gesto utnout.
+  }, [parts, hasPoints]);
 
   useEffect(
     () => () => {
@@ -2576,10 +2814,6 @@ export function MeteogramBody({
       </>
     ) : null;
 
-  const typeInfo = showTypeInfo && (
-    <p className="mg-typeinfo">{tr(TAB_INFO[chartTab])}</p>
-  );
-
   const chromeContent = parts === "chrome" && (
     <>
       <div className="mg-head">
@@ -2668,91 +2902,7 @@ export function MeteogramBody({
                       />
                       <span>{tr("Vysvětlivky u typů")}</span>
                     </label>
-                    {shownTabs.includes("uv") && (
-                      <label className="mg-view-toggle">
-                        <input
-                          type="checkbox"
-                          checked={showUvClearSky}
-                          onChange={(e) => setShowUvClearSky(e.target.checked)}
-                        />
-                        <span>{tr("UV bez oblačnosti")}</span>
-                      </label>
-                    )}
-                    <label className="mg-view-toggle">
-                      <input
-                        type="checkbox"
-                        checked={showNormal}
-                        onChange={(e) => setShowNormal(e.target.checked)}
-                      />
-                      <span>{tr("Historický normál (30 let)")}</span>
-                      {showNormal && normalLoading && (
-                        <span
-                          className="spinner mg-view-spinner"
-                          role="status"
-                          aria-label={tr("Načítám…")}
-                        />
-                      )}
-                      <InfoHint
-                        text={tr(
-                          "Průměrná teplota pro daný den z let 2010–2024 (NASA POWER). Zobrazí se u grafu teploty."
-                        )}
-                      />
-                    </label>
-                    {shownTabs.some(
-                      (t) => t === "temp" || t === "feels" || t === "precip"
-                    ) && (
-                      <label className="mg-view-toggle">
-                        <input
-                          type="checkbox"
-                          checked={showSpread}
-                          onChange={(e) => setShowSpread(e.target.checked)}
-                        />
-                        <span>{tr("Alternativní předpovědi (modely)")}</span>
-                        <InfoHint
-                          text={tr(
-                            "Plocha ukazuje rozpětí světových modelů v danou hodinu. Úzká = shoda, široká = modely se rozcházejí a předpověď je méně jistá."
-                          )}
-                        />
-                      </label>
-                    )}
                   </div>
-                  {shownTabs.includes("outfit") && (
-                    <div className="mg-view-activity">
-                      <div className="mg-view-activity-head">
-                        <span>{tr("Aktivita")}</span>
-                        <div className="mg-view-activity-btns">
-                          {(["sit", "walk", "run"] as Activity[]).map((a) => (
-                            <button
-                              key={a}
-                              type="button"
-                              className={`mg-view-act ${
-                                activity === a ? "active" : ""
-                              }`}
-                              onClick={() => setActivity(a)}
-                              aria-pressed={activity === a}
-                            >
-                              {tr(ACTIVITY_LABEL[a])}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="mg-view-hint">
-                        {tr(
-                          "V pohybu je člověku tepleji. Aktivita posune pocitovou teplotu, ze které se oblečení skládá (sdílí se s kartou „Co si vzít na sebe“)."
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  {showNormal && normalError && (
-                    <div
-                      className="mg-view-hint mg-view-hint-error"
-                      role="alert"
-                    >
-                      {tr(
-                        "Historický normál se nepodařilo načíst. Zkus to prosím znovu."
-                      )}
-                    </div>
-                  )}
                   <div className="mg-view-section">
                     <div className="mg-view-hint">
                       {tr(
@@ -2760,6 +2910,7 @@ export function MeteogramBody({
                       )}
                     </div>
                     <div className="mg-view-row mg-view-cols" aria-hidden="true">
+                      <span />
                       <span />
                       <span />
                       <span>{tr("Graf")}</span>
@@ -2770,8 +2921,8 @@ export function MeteogramBody({
                         const isFixed = fixed.includes(t);
                         const label = tr(TAB_LABEL[t]);
                         return (
+                          <Fragment key={t}>
                           <div
-                            key={t}
                             ref={(el) => {
                               if (el) tabRowRefs.current.set(t, el);
                               else tabRowRefs.current.delete(t);
@@ -2801,6 +2952,24 @@ export function MeteogramBody({
                               <TabGlyph tab={t} />
                               <span>{label}</span>
                             </button>
+                            {OPTS_TABS.has(t) ? (
+                              <button
+                                type="button"
+                                className={`mg-view-gear${
+                                  optsTab === t ? " on" : ""
+                                }`}
+                                onClick={() =>
+                                  setOptsTab((o) => (o === t ? null : t))
+                                }
+                                aria-expanded={optsTab === t}
+                                aria-label={`${label}: ${tr("Nastavení grafu")}`}
+                                title={tr("Nastavení grafu")}
+                              >
+                                <GearGlyph />
+                              </button>
+                            ) : (
+                              <span />
+                            )}
                             <label className="mg-view-check">
                               <input
                                 type="checkbox"
@@ -2819,6 +2988,8 @@ export function MeteogramBody({
                               />
                             </label>
                           </div>
+                          {optsTab === t && renderTabOpts(t)}
+                          </Fragment>
                         );
                       })}
                     </div>
@@ -2889,7 +3060,6 @@ export function MeteogramBody({
         </div>
       )}
 
-      {multiMode && typeInfo}
     </>
   );
 
@@ -3126,6 +3296,7 @@ export function MeteogramBody({
                   startDist: ptDist(a, b),
                   startDays: daysRef.current,
                 };
+                setZoomAnchor((a.x + b.x) / 2);
                 try {
                   e.currentTarget.setPointerCapture(e.pointerId);
                 } catch {
@@ -3161,7 +3332,7 @@ export function MeteogramBody({
               );
               if (next) {
                 pinch.current = next;
-                if (next.startDays !== daysRef.current) setDays(next.startDays);
+                zoomTo(next.startDays);
                 showDaysHint(next.startDays);
               } else {
                 showDaysHint(daysRef.current);
@@ -3412,7 +3583,7 @@ export function MeteogramBody({
               {/* srážkové sloupce – malý pruh nahoře, „visí" od horního okraje
               křivkové plochy dolů (u ostatních veličin než srážky) */}
               {pph > 0 &&
-                !isPrecip &&
+                showRain &&
                 precipBars.map((b) => {
                   const top = layoutTopPad;
                   const scale = Math.max(2, precipMax);
@@ -3438,7 +3609,7 @@ export function MeteogramBody({
 
               {/* hodnoty u malého pruhu – hlavně u pravděpodobnějších srážek */}
               {pph > 0 &&
-                !isPrecip &&
+                showRain &&
                 (() => {
                   const top = layoutTopPad;
                   const scale = Math.max(2, precipMax);
@@ -3978,8 +4149,8 @@ export function MeteogramBody({
         pressureDelta={pressureDelta}
         visible={(t) => !!stats[t] || soloTab === t}
         range={spreadRangeAt ? spreadRangeAt(ci) : null}
+        rangeTab={chartTab}
       />
-      {typeInfo}
       {plotContent}
     </>
   );
@@ -3991,6 +4162,7 @@ function MeteogramStack({
   ...props
 }: Props & { openTabs: Tab[] }) {
   const { openTabs } = props;
+  const { rainOn } = useTabOpts();
   const deferredCursor = useDeferredValue(cursor);
   const [modelValues, setModelValues] = useState<Map<string, number>>(
     () => new Map()
@@ -4107,8 +4279,9 @@ function MeteogramStack({
           <div className="mg-plots-stack">
             {openTabs.map((t, i) => (
               <MeteogramBody
-                // Samotný graf je vyšší – nová instance přepočítá uložené křivky.
-                key={openTabs.length > 1 ? t : `solo-${t}`}
+                // Samotný graf je vyšší a pruh srážek ubírá křivce místo – nová
+                // instance přepočítá uložené křivky.
+                key={`${openTabs.length > 1 ? t : `solo-${t}`}-${rainOn(t)}`}
                 {...props}
                 parts="plot"
                 multiMode
@@ -4129,22 +4302,41 @@ function MeteogramStack({
 
 export default function Meteogram(props: Props) {
   const maxDays = useMgMaxDays();
-  const [days] = useStoredState("zmoknu.mgDays", 2);
+  const [days, setDays] = useStoredState<number>("zmoknu.mgDays", 2);
   const todayStr = isoLocal(zonedNow(props.utcOffset));
-  const windowStart = useMeteogramWindowStart(
-    props.hourly,
+  const viewDays = clampMgDays(days, maxDays);
+  const dates = useMemo(
+    () => [...new Set(props.hourly.map((h) => h.time.slice(0, 10)))],
+    [props.hourly]
+  );
+  const [windowStart, setWindowStart] = useMeteogramWindow(
+    dates,
     props.activeDate || todayStr,
-    clampMgDays(days, maxDays)
+    viewDays
   );
   const { fixed } = useMeteogramLayout();
+  const { rainOn } = useTabOpts();
   const multi = fixed.length > 1;
   const [cursor, setCursor] = useState(0);
+  // Po posunu okna držíme vybranou hodinu, dokud je vidět; jinak poledne.
+  const cursorBase = useRef(windowStart);
+  useLayoutEffect(() => {
+    const shift = Math.round(
+      (Date.parse(windowStart) - Date.parse(cursorBase.current)) / 3_600_000
+    );
+    cursorBase.current = windowStart;
+    if (!shift) return;
+    setCursor((c) =>
+      c - shift >= 0 && c - shift < viewDays * 24 ? c - shift : 12
+    );
+  }, [windowStart, viewDays]);
   // Klik na hodnotu (nebo název v nastavení) nechá vidět jen její graf, další
   // klik vrátí pevné grafy.
   const [solo, setSolo] = useState<Tab | null>(null);
   // Změna pevných grafů v nastavení má být hned vidět.
   useEffect(() => setSolo(null), [fixed]);
   const shown = useMemo(() => (solo ? [solo] : fixed), [solo, fixed]);
+  const [showTypeInfo] = useStoredState<boolean>("zmoknu.mgTypeInfo", true);
   const cardRef = useRef<HTMLElement>(null);
 
   const onStat = (t: Tab) => {
@@ -4168,7 +4360,29 @@ export default function Meteogram(props: Props) {
     });
   };
 
-  const next = { ...props, windowStart, openTabs: shown, soloTab: solo, onStat };
+  // Přiblížení na místo pod prsty: den, na který míří, zůstane vidět a co
+  // nejblíž tam, kde byl.
+  const onZoom = (n: number, anchor: ZoomAnchor) => {
+    const point = dates.indexOf(anchor.start) + anchor.at * anchor.days;
+    const day = Math.floor(point);
+    const first = Math.min(
+      day,
+      Math.max(day - n + 1, Math.round(point - anchor.at * n))
+    );
+    const start =
+      dates[Math.max(0, Math.min(dates.length - n, first))] ?? windowStart;
+    setDays(n);
+    setWindowStart(start, n);
+  };
+
+  const next = {
+    ...props,
+    windowStart,
+    openTabs: shown,
+    soloTab: solo,
+    onStat,
+    onZoom,
+  };
   if (!props.hourly.length) return null;
   return (
     <section
@@ -4189,7 +4403,34 @@ export default function Meteogram(props: Props) {
           onCursorChange={setCursor}
         />
       ) : (
-        <MeteogramBody {...next} />
+        <MeteogramBody key={String(rainOn(shown[0]))} {...next} />
+      )}
+      <MeteogramNav
+        hourly={props.hourly}
+        dates={dates}
+        start={windowStart}
+        days={viewDays}
+        maxDays={maxDays}
+        selected={props.activeDate || todayStr}
+        today={todayStr}
+        dayLabel={dayShortLabel}
+        onStart={setWindowStart}
+        onLoadPast={props.onLoadPast}
+        onDays={(n, start) => {
+          // Obojí v jednom vykreslení, jinak by okno poskočilo.
+          setDays(n);
+          setWindowStart(start, n);
+        }}
+      />
+      {showTypeInfo && (
+        <div className="mg-typeinfo">
+          {shown.map((t) => (
+            <p key={t}>
+              {multi && <strong>{tr(TAB_LABEL[t])}: </strong>}
+              {tr(TAB_INFO[t])}
+            </p>
+          ))}
+        </div>
       )}
     </section>
   );
@@ -4323,6 +4564,7 @@ function StatReadout({
   pressureDelta,
   visible,
   range,
+  rangeTab,
   shrinkMode = false,
 }: {
   p: HourlyPoint;
@@ -4334,6 +4576,8 @@ function StatReadout({
   pressureDelta: number;
   visible: (t: Tab) => boolean;
   range?: { min: number; max: number } | null;
+  /** Veličina, ke které rozpětí modelů patří. */
+  rangeTab?: Tab;
   shrinkMode?: boolean;
 }) {
   const info = describeWeather(p.weatherCode);
@@ -4400,7 +4644,7 @@ function StatReadout({
           info={info}
           isOn={selected === tile}
           onTab={(t) => onTab?.(t)}
-          range={range}
+          range={rangeTab === tile ? range : null}
           pressureDelta={pressureDelta}
         />
       ))}
@@ -4458,7 +4702,7 @@ function StatTile({
             </strong>
             <span>
               {tr("teplota")}
-              {isOn && range && (
+              {range && (
                 <em className="mg-stat-range">
                   {" "}
                   {Math.round(range.min)}–{Math.round(range.max)}°
@@ -4494,7 +4738,7 @@ function StatTile({
             </strong>
             <span>
               {tr("pocitově")}
-              {isOn && range && (
+              {range && (
                 <em className="mg-stat-range">
                   {" "}
                   {Math.round(range.min)}–{Math.round(range.max)}°

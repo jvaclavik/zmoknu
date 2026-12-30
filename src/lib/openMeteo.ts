@@ -27,7 +27,11 @@ async function fetchOmJson<T>(
           await sleep(400 * (attempt + 1));
           continue;
         }
-        throw new Error(errMsg);
+        throw new Error(
+          res.status === 429
+            ? "Služba s předpovědí teď od vás dostala moc dotazů. Zkuste to za chvíli."
+            : errMsg
+        );
       }
       const text = await res.text();
       const clean = text

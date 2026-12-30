@@ -31,12 +31,21 @@ import RadarErrorBoundary from "./components/RadarErrorBoundary";
 import ReloadPrompt from "./components/ReloadPrompt";
 import SearchBar from "./components/SearchBar";
 import Skeleton from "./components/Skeleton";
+import LoadFailed, { SavedForecasts } from "./components/LoadFailed";
+import Modal from "./components/Modal";
 import SmartSummary from "./components/SmartSummary";
 import WeatherAlerts from "./components/WeatherAlerts";
 import Webcams from "./components/Webcams";
 import WhatToWear from "./components/WhatToWear";
 import { fetchAirQuality, type AirByDate } from "./lib/airQuality";
-import { dayHeader, isoDate, locDate, todayISO } from "./lib/format";
+import {
+  dayHeader,
+  isoDate,
+  locDate,
+  relUpdated,
+  savedAtLabel,
+  todayISO,
+} from "./lib/format";
 import { tr, useLang } from "./lib/i18n";
 import { isLowMemoryClient } from "./lib/lowMemory";
 import { DEFAULT_MODEL, modelLabel, WEATHER_MODELS } from "./lib/models";
@@ -48,9 +57,9 @@ import {
   saveOfflineForecast,
   type SavedForecast,
 } from "./lib/openMeteo";
+import { rainAnswer, type RainSoon } from "./lib/rainAnswer";
 import { fetchRadar } from "./lib/rainviewer";
 import { setThemePalette } from "./lib/themeState";
-import { tempTier, tierColor } from "./lib/tiers";
 import { useStoredState } from "./lib/useStoredState";
 import { describeWeather } from "./lib/weatherCodes";
 import type { Forecast, GeoLocation, RadarData } from "./types";
@@ -155,15 +164,6 @@ function loadFollowLocation(): boolean {
 }
 
 // „Naposledy aktualizováno" jako relativní čas (právě teď / před X min / před X h).
-function relUpdated(from: number, now: number): string {
-  const s = Math.max(0, Math.round((now - from) / 1000));
-  if (s < 60) return tr("právě teď");
-  const m = Math.round(s / 60);
-  if (m < 60) return tr("před {n} min", { n: m });
-  const h = Math.round(m / 60);
-  return tr("před {n} h", { n: h });
-}
-
 function RelUpdated({ from }: { from: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -261,6 +261,7 @@ export default function App() {
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [savedOpen, setSavedOpen] = useState(false);
   // Rozvržení hlavního obsahu (pořadí zapnutých sekcí + skryté sekce).
   const [widgetEnabled, setWidgetEnabled] = useStoredState<string[]>(
     "zmoknu.widgetsEnabled",
@@ -334,8 +335,11 @@ export default function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Zobrazujeme uloženou (offline) předpověď, protože síť selhala?
-  const [offline, setOffline] = useState(false);
+  // Zobrazujeme uloženou předpověď? „offline“ = automaticky bez připojení,
+  // „saved“ = uživatel si ji otevřel, protože čerstvá nešla načíst.
+  const [savedView, setSavedView] = useState<"offline" | "saved" | null>(null);
+  // Uložená předpověď jiného místa, která se má ukázat hned po přepnutí na něj.
+  const openSavedRef = useRef<SavedForecast | null>(null);
   const lastReloadTick = useRef(0);
   // Klíč lokality, pro kterou platí aktuálně zobrazená předpověď (detekce změny).
   const prevLocKey = useRef("");
@@ -382,21 +386,36 @@ export default function App() {
   }, [loading, forecast, location.latitude, location.longitude]);
 
   // Zobraz uloženou předpověď hned; běžící požadavek ji po dokončení přepíše.
-  const showSavedForecast = () => {
-    if (!slowSaved) return;
-    setForecast(slowSaved.forecast);
-    setFetchedAt(slowSaved.at);
+  const showSaved = (saved: SavedForecast) => {
+    setForecast(saved.forecast);
+    setFetchedAt(saved.at);
     setError(null);
-    setOffline(false);
-    setNotice(
-      tr(
-        "Zobrazuji uloženou předpověď ({rel}). Čerstvá data se stále načítají.",
-        {
-          rel: relUpdated(slowSaved.at, Date.now()),
-        }
-      )
-    );
+    setSavedView("saved");
     setSlowSaved(null);
+    setNotice(null);
+  };
+  // Nahoru až po zavření okna – to při odemčení stránky vrací původní polohu.
+  const scrollTopRef = useRef(false);
+  useEffect(() => {
+    if (savedOpen || !scrollTopRef.current) return;
+    scrollTopRef.current = false;
+    window.scrollTo(0, 0);
+  }, [savedOpen, forecast]);
+  const openSaved = (saved: SavedForecast) => {
+    setSavedOpen(false);
+    scrollTopRef.current = true;
+    const { latitude, longitude } = saved.location;
+    if (
+      latitude.toFixed(3) === location.latitude.toFixed(3) &&
+      longitude.toFixed(3) === location.longitude.toFixed(3)
+    ) {
+      showSaved(saved);
+      return;
+    }
+    openSavedRef.current = saved;
+    // Rovnou s místem, jinak by dodatečná změna rozsahu spustila načítání.
+    setPastDays(1);
+    selectLocation(saved.location);
   };
 
   useEffect(() => {
@@ -409,7 +428,17 @@ export default function App() {
     // U změny modelu/rozsahu historie (stejná lokalita) data ponecháme.
     const locKey = `${location.latitude},${location.longitude}`;
     if (prevLocKey.current !== "" && prevLocKey.current !== locKey) {
+      const saved = openSavedRef.current;
+      openSavedRef.current = null;
+      if (saved?.location === location) {
+        // Otevřel si uloženou – čerstvá se načte, až si o ni řekne.
+        prevLocKey.current = locKey;
+        showSaved(saved);
+        setLoading(false);
+        return;
+      }
       setForecast(null);
+      setSavedView(null);
     }
     prevLocKey.current = locKey;
     // Pull-to-refresh (reloadTick) vynutí čerstvá data mimo cache.
@@ -422,7 +451,7 @@ export default function App() {
         if (!cancelled) {
           setForecast(f);
           setFetchedAt(Date.now());
-          setOffline(false);
+          setSavedView(null);
           setNotice(null);
           saveOfflineForecast(
             location,
@@ -445,22 +474,26 @@ export default function App() {
         if (saved) {
           setForecast(saved.forecast);
           setFetchedAt(saved.at);
-          setOffline(true);
+          setSavedView("offline");
           setError(null);
         } else if (forecastRef.current) {
-          // Už něco zobrazujeme – typicky rozšiřování historie šipkou doleva.
+          // Už něco zobrazujeme – typicky rozšiřování historie šipkou doleva
+          // nebo obnovení dat.
           // Selhání nesmí zahodit funkční předpověď ani zablokovat přepínání dní;
           // necháme původní data a jen nenápadně upozorníme (jde zkusit znovu).
           setPendingDate(null);
           setError(null);
+          const first = forecastRef.current.daily[0]?.time ?? "";
           setNotice(
-            tr("Starší historii se teď nepodařilo načíst. Zkuste to znovu.")
+            first > shiftIso(todayISO(), -pastDays)
+              ? tr("Starší historii se teď nepodařilo načíst. Zkuste to znovu.")
+              : tr("Čerstvou předpověď se teď nepodařilo načíst.")
           );
         } else {
           setError(e instanceof Error ? e.message : tr("Chyba načítání"));
           // Nezobrazuj stará/rozbitá data – ať je vidět jen hláška.
           setForecast(null);
-          setOffline(false);
+          setSavedView(null);
         }
       })
       .finally(() => {
@@ -744,18 +777,44 @@ export default function App() {
     (delta: number) => {
       if (!forecast) return;
       const dates = forecast.daily.map((d) => d.time);
-      const idx = dates.indexOf(selectedDate);
-      if (idx === -1) return;
-      // Na nejstarším dni a krok doleva → donačteme týden a skočíme o den zpět.
-      if (delta < 0 && idx === 0) {
-        loadMoreHistory(pastDays + 1);
+      // Když už na nějaký den z historie čekáme, krokujeme od něj – rychlé
+      // mačkání šipky tak jde den po dni, ne po celých týdnech.
+      const base = pendingDate ?? selectedDate;
+      if (!base) return;
+      const target = shiftIso(base, delta);
+      if (dates.includes(target)) {
+        setPendingDate(null);
+        setSelectedDate(target);
         return;
       }
-      const next = dates[Math.min(dates.length - 1, Math.max(0, idx + delta))];
-      if (next) setSelectedDate(next);
+      if (delta > 0) return;
+      const need = Math.round(
+        (Date.parse(todayISO(forecast.utcOffsetSeconds)) - Date.parse(target)) /
+          86_400_000
+      );
+      if (need > 92) return;
+      setPendingDate(target);
+      if (need > pastDays) {
+        setPastDays(Math.min(92, Math.max(need, pastDays + HISTORY_STEP)));
+      } else if (!loading) {
+        // Rozsah už jsme jednou chtěli, ale načtení selhalo → zkusíme znovu.
+        setReloadTick((t) => t + 1);
+      }
     },
-    [forecast, selectedDate, loadMoreHistory, pastDays]
+    [forecast, selectedDate, pendingDate, pastDays, loading]
   );
+
+  // U nejstaršího načteného dne si další týden stáhneme dopředu, ať krok doleva
+  // nečeká na síť. Jen když předchozí rozsah už dorazil (po chybě neopakujeme).
+  useEffect(() => {
+    if (!forecast || !selectedDate || pastDays >= 92) return;
+    const first = forecast.daily[0]?.time;
+    const today = todayISO(forecast.utcOffsetSeconds);
+    if (!first || selectedDate >= today) return;
+    if (selectedDate > shiftIso(first, 1)) return;
+    if (first > shiftIso(today, -pastDays)) return;
+    loadMoreHistory();
+  }, [forecast, selectedDate, pastDays, loadMoreHistory]);
 
   // Na mobilu přepínej dny swipem do stran. Během vodorovného tažení zamkneme
   // svislý scroll (preventDefault) a z kraje vysuneme šipku jako „zpět" v Chrome.
@@ -779,7 +838,8 @@ export default function App() {
     // portál na document.body, takže by je selektory podle kontejneru minuly.
     const BLOCK = [
       ".meteogram-plot",
-      ".wear-grid",
+      ".mg-nav",
+      ".wear-pieces",
       ".radar-card",
       ".app-tabs",
       ".dayselect",
@@ -1255,6 +1315,13 @@ export default function App() {
   const today = todayISO(forecast?.utcOffsetSeconds);
   const todayDayNum = today ? Number(today.slice(8, 10)) : new Date().getDate();
 
+  // Odpověď na otázku z loga pro vybraný den a místo.
+  const [rainSoon, setRainSoon] = useState<RainSoon>(null);
+  const answer =
+    forecast && viewDay
+      ? rainAnswer(viewDay, forecast.hourly, forecast.utcOffsetSeconds, rainSoon)
+      : null;
+
   // Rozbalovací výběr dnů přímo v hlavičce (toggle přes tb-day).
   const [dayPanelOpen, setDayPanelOpen] = useState(false);
   const [tab, setTab] = useState<"forecast" | "radar">("forecast");
@@ -1356,14 +1423,12 @@ export default function App() {
       setDayArrowX(b.left + b.width / 2 - p.left);
     };
     measure();
-    const row2 = document.querySelector(".hb-row2");
     window.addEventListener("resize", measure);
-    row2?.addEventListener("scroll", measure, { passive: true });
     return () => {
       window.removeEventListener("resize", measure);
-      row2?.removeEventListener("scroll", measure);
     };
-  }, [dayPanelOpen]);
+    // Tlačítko dne je zarovnané vpravo, s výběrem se mění jeho šířka.
+  }, [dayPanelOpen, selectedDate]);
 
   const shareLink = useCallback(async () => {
     const url = window.location.href;
@@ -1539,7 +1604,7 @@ export default function App() {
         </div>
       )}
       <header className="topbar" ref={headerRef}>
-        <div className="hb-row1">
+        <div className="hb-main">
           <span className="hb-brand" aria-hidden="true">
             <img
               src={resolvedTheme === "light" ? "/logo-light.svg" : "/logo.svg"}
@@ -1547,91 +1612,95 @@ export default function App() {
               className="hb-logo-img"
             />
           </span>
-          <span className="hb-brandname">
-            zmoknu<span className="hb-q">?</span>
-          </span>
-          <div className="hb-row1-actions">
-            {forecast && selectedDate && selectedDate !== today && (
-              <button
-                type="button"
-                className="hb-today"
-                onClick={() => setSelectedDate(today)}
-                title={tr("Přejít na dnešek")}
-                aria-label={tr("Přejít na dnešek")}
-              >
-                <CalendarDayGlyph day={todayDayNum} />
-                <span className="hb-today-label">{tr("Dnes")}</span>
-              </button>
-            )}
-            {!radarOpen && (
-              <button
-                type="button"
-                className={`hb-locate${followLocation ? " on" : ""}`}
-                onClick={handleLocate}
-                disabled={locating}
-                title={tr("Použít moji polohu")}
-                aria-label={tr("Použít moji polohu")}
-              >
-                {locating ? (
-                  <span className="spinner hb-locate-spin" />
-                ) : (
-                  <LocationArrowGlyph size={16} />
-                )}
-              </button>
+          <div className="hb-title">
+            <span className="hb-brandname">
+              zmoknu<span className="hb-q">?</span>
+            </span>
+            {answer && (
+              <span className={`hb-answer ${answer.level}`}>{answer.text}</span>
             )}
           </div>
-        </div>
-        <div className="hb-row2">
-          <span className="hb-text">
-            {tr("předpověď pro")}{" "}
-            <button
-              type="button"
-              className={`hb-pick hb-place${
-                followLocation ? " hb-place-follow" : ""
-              }`}
-              onClick={() => setSearchOpen(true)}
-              title={
-                followLocation
-                  ? `${placeDetail ?? location.name} (${tr("Moje poloha")})`
-                  : tr("Vybrat místo")
-              }
-            >
-              {followLocation ? (
-                <>
-                  <span>{placeDetail ?? location.name}</span>
-                  <LocationArrowGlyph size={14} className="hb-place-locicon" />
-                </>
-              ) : (
-                location.name
-              )}
-            </button>{" "}
-            {tr("na")}{" "}
-            {forecast ? (
+          <div className="hb-side">
+            {/* Vypnutá poloha má vlastní tlačítko vpravo od místa; zapnutá je jen
+                ikonkou uvnitř něj. Stejně funguje „dnes“ u dne pod tím. */}
+            <div className="hb-controls">
               <button
-                ref={dayBtnRef}
                 type="button"
-                className={`hb-pick hb-day tb-daygroup ${
-                  dayPanelOpen ? "open" : ""
-                }`}
-                style={
-                  selectedDay
-                    ? ({
-                        "--tier": tierColor(tempTier(selectedDay.tempMax)),
-                      } as CSSProperties)
-                    : undefined
+                className="hb-pick hb-place"
+                onClick={() => setSearchOpen(true)}
+                title={
+                  followLocation
+                    ? `${placeDetail ?? location.name} (${tr("Moje poloha")})`
+                    : tr("Vybrat místo")
                 }
-                onClick={() => setDayPanelOpen((o) => !o)}
-                aria-expanded={dayPanelOpen}
-                title="Vybrat den"
               >
-                {dayHeader(selectedDate || today)}
+                <span className="hb-pick-label">
+                  {followLocation
+                    ? placeDetail ?? location.name
+                    : location.name}
+                </span>
+                {followLocation &&
+                  (locating ? (
+                    <span className="spinner hb-locate-spin" />
+                  ) : (
+                    <LocationArrowGlyph size={16} className="hb-pick-icon" />
+                  ))}
               </button>
-            ) : (
-              <span className="hb-pick hb-day-static" aria-hidden="true">
-                {dayHeader(today)}
-              </span>
-            )}
-          </span>
+              {!followLocation && !radarOpen && (
+                <button
+                  type="button"
+                  className="hb-pick hb-place hb-icon"
+                  onClick={handleLocate}
+                  disabled={locating}
+                  title={tr("Použít moji polohu")}
+                  aria-label={tr("Použít moji polohu")}
+                >
+                  {locating ? (
+                    <span className="spinner hb-locate-spin" />
+                  ) : (
+                    <LocationArrowGlyph size={16} />
+                  )}
+                </button>
+              )}
+            </div>
+            <div className="hb-controls hb-row2">
+              {forecast ? (
+                <button
+                  ref={dayBtnRef}
+                  type="button"
+                  className={`hb-pick hb-day tb-daygroup ${
+                    dayPanelOpen ? "open" : ""
+                  }`}
+                  onClick={() => setDayPanelOpen((o) => !o)}
+                  aria-expanded={dayPanelOpen}
+                  title={tr("Vybrat den")}
+                >
+                  <span className="hb-pick-label">
+                    {dayHeader(selectedDate || today)}
+                  </span>
+                  {(!selectedDate || selectedDate === today) && (
+                    <CalendarDayGlyph day={todayDayNum} />
+                  )}
+                </button>
+              ) : (
+                <span className="hb-pick hb-day-static" aria-hidden="true">
+                  <span className="hb-pick-label">{dayHeader(today)}</span>
+                  <CalendarDayGlyph day={todayDayNum} />
+                </span>
+              )}
+              {forecast && selectedDate && selectedDate !== today && (
+                <button
+                  type="button"
+                  className="hb-pick hb-day hb-icon"
+                  onClick={() => setSelectedDate(today)}
+                  title={tr("Přejít na dnešek")}
+                  aria-label={tr("Přejít na dnešek")}
+                >
+                  <CalendarDayGlyph day={todayDayNum} />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         {forecast && dayPanelOpen && (
           <div
@@ -1640,9 +1709,6 @@ export default function App() {
             style={
               {
                 "--arrow-x": dayArrowX != null ? `${dayArrowX}px` : "50%",
-                "--tier": selectedDay
-                  ? tierColor(tempTier(selectedDay.tempMax))
-                  : undefined,
               } as CSSProperties
             }
           >
@@ -1660,6 +1726,21 @@ export default function App() {
       </header>
 
       {notifyOpen && <NotifySettings onClose={() => setNotifyOpen(false)} />}
+
+      {savedOpen && (
+        <Modal
+          className="saved-sheet"
+          title={tr("Uložené předpovědi")}
+          onClose={() => setSavedOpen(false)}
+        >
+          <p className="load-failed-text">
+            {tr(
+              "Ukládají se samy pro oblíbená a naposledy otevřená místa. Hodí se bez připojení nebo při výpadku."
+            )}
+          </p>
+          <SavedForecasts location={location} onOpen={openSaved} />
+        </Modal>
+      )}
 
       {customizeOpen && (
         <CustomizeContent
@@ -1694,28 +1775,40 @@ export default function App() {
         onClearHistory={clearHistory}
       />
 
-      {error && <div className="banner error">{error}</div>}
       {notice && forecast && <div className="banner notice">{notice}</div>}
-      {offline && forecast && (
-        <div className="banner offline">
-          {fetchedAt != null
-            ? tr(
-                "Jste offline – zobrazuji uloženou předpověď z {when} ({rel}).",
-                {
-                  when: new Date(fetchedAt).toLocaleString(
-                    lang === "cs" ? "cs-CZ" : "en-GB",
-                    {
-                      day: "numeric",
-                      month: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    }
-                  ),
-                  rel: relUpdated(fetchedAt, Date.now()),
-                }
-              )
-            : tr("Jste offline – zobrazuji naposledy uloženou předpověď.")}
+      {savedView && forecast && fetchedAt != null && (
+        <div className="banner offline nodata-notice">
+          <span>
+            {tr(
+              savedView === "offline"
+                ? "Jste offline – zobrazuji uloženou předpověď z {when} ({rel})."
+                : "Uložená předpověď z {when} ({rel}).",
+              {
+                when: savedAtLabel(fetchedAt),
+                rel: relUpdated(fetchedAt, Date.now()),
+              }
+            )}
+          </span>
+          <button
+            type="button"
+            className="nodata-switch"
+            disabled={loading}
+            onClick={() => setReloadTick((t) => t + 1)}
+          >
+            {loading ? tr("Načítám…") : tr("Načíst čerstvou")}
+          </button>
         </div>
+      )}
+      {error && !loading && !forecast && !radarOpen && (
+        <LoadFailed
+          message={error}
+          location={location}
+          onRetry={() => setReloadTick((t) => t + 1)}
+          onOpen={openSaved}
+          onAutoModel={
+            model !== DEFAULT_MODEL ? () => setModel(DEFAULT_MODEL) : undefined
+          }
+        />
       )}
       {loading && !forecast ? (
         <>
@@ -1725,15 +1818,7 @@ export default function App() {
                 {tr(
                   "Načítání trvá dlouho. Máme pro toto místo uloženou předpověď z {when} ({rel}).",
                   {
-                    when: new Date(slowSaved.at).toLocaleString(
-                      lang === "cs" ? "cs-CZ" : "en-GB",
-                      {
-                        day: "numeric",
-                        month: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      }
-                    ),
+                    when: savedAtLabel(slowSaved.at),
                     rel: relUpdated(slowSaved.at, Date.now()),
                   }
                 )}
@@ -1741,7 +1826,7 @@ export default function App() {
               <button
                 type="button"
                 className="nodata-switch"
-                onClick={showSavedForecast}
+                onClick={() => showSaved(slowSaved)}
               >
                 {tr("Zobrazit uloženou předpověď")}
               </button>
@@ -1810,6 +1895,7 @@ export default function App() {
                       feelsMax={feelsMax}
                       feelsMin={feelsMin}
                       onOpenRadar={openRadar}
+                      onRainSoon={setRainSoon}
                     />
                   ) : null,
                 bio: dayHasData ? (
@@ -1831,6 +1917,7 @@ export default function App() {
                     theme={resolvedTheme}
                     utcOffset={forecast.utcOffsetSeconds}
                     onSelectDay={setSelectedDate}
+                    onLoadPast={loadMoreHistory}
                   />
                 ) : null,
                 wear:
@@ -1989,6 +2076,14 @@ export default function App() {
               </select>
             </label>
             <div className="footer-settings-right">
+              <button
+                type="button"
+                className="footer-customize"
+                onClick={() => setSavedOpen(true)}
+              >
+                <SavedGlyph />
+                {tr("Uložené předpovědi")}
+              </button>
               <button
                 type="button"
                 className="footer-customize"
@@ -2373,6 +2468,20 @@ function FlagEN() {
       <path d="M0 0l60 40M60 0L0 40" stroke="#c8102e" strokeWidth="4" />
       <path d="M30 0v40M0 20h60" stroke="#fff" strokeWidth="12" />
       <path d="M30 0v40M0 20h60" stroke="#c8102e" strokeWidth="7" />
+    </svg>
+  );
+}
+
+function SavedGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 4v10M8 10.5l4 4 4-4M4.5 16v2.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V16"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

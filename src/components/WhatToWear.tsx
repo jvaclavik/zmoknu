@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { DailyPoint, HourlyPoint } from "../types";
 import { describeWeather } from "../lib/weatherCodes";
-import { locDate } from "../lib/format";
-import { getLang, tr } from "../lib/i18n";
+import { fmtMm, locDate } from "../lib/format";
+import { tr } from "../lib/i18n";
 import { precipOpacity, windBandColor } from "../lib/condColor";
 import { tempColor } from "../lib/tempColor";
 import { tempTier, type Tier } from "../lib/tiers";
@@ -272,10 +272,7 @@ function dayParts(hourly: HourlyPoint[], date: string, activity: Activity) {
 
 // Srážky a vítr: déšť tím sytější, čím je pravděpodobnější, vítr barevný podle síly.
 function RainWind({ mm, prob, wind }: { mm: number; prob: number; wind: number }) {
-  const wet = mm >= 0.1;
-  const amount = mm.toLocaleString(getLang() === "en" ? "en-GB" : "cs-CZ", {
-    maximumFractionDigits: 1,
-  });
+  const wet = mm >= 0.05;
   return (
     <>
       <span
@@ -287,7 +284,7 @@ function RainWind({ mm, prob, wind }: { mm: number; prob: number; wind: number }
             : undefined
         }
       >
-        {wet ? `${tr("srážky")} ${amount} mm` : tr("bez srážek")}
+        {wet ? `${tr("srážky")} ${fmtMm(mm)}` : tr("bez srážek")}
       </span>
       {" · "}
       <span
@@ -354,9 +351,6 @@ function PieceIcons({ pieces }: { pieces: OutfitPiece[] }) {
   );
 }
 
-// Sloupce na mobilu: pět kusů se vejde do řádku, jinak po čtyřech zleva.
-const pieceCols = (n: number) => (n === 5 ? 5 : 4);
-
 export default function WhatToWear({
   day,
   feelsMax,
@@ -379,7 +373,7 @@ export default function WhatToWear({
     activity,
   );
   const [howOpen, setHowOpen] = useState(false);
-  // Rozbalením přibude jen přehled, jak se obléct ráno, odpoledne a večer.
+  // Rozbalením přibude, jak se obléct ráno, odpoledne a večer, a nejlepší okno.
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const pieces = outfitPieces({
@@ -401,44 +395,20 @@ export default function WhatToWear({
         {tr("Co si vzít na sebe")}
         <button
           type="button"
-          className="wear-how-btn"
+          className="mg-info-btn wear-how-btn"
           onClick={() => setHowOpen(true)}
           title={tr("Jak to počítám")}
+          aria-label={tr("Jak to počítám")}
         >
-          {tr("Jak to počítám?")}
+          ?
         </button>
       </h2>
       <div className="wear-top">
-        <div className="wear-lead">
-          <p className="wear-headline">{tr(HEADLINE[outfit.accent])}</p>
-          <p className="wear-notes">
-            {tr("Pocitově")}{" "}
-            {!oneTemp && (
-              <>
-                <FeelsTemp value={feelsMin} /> {tr("až")}{" "}
-              </>
-            )}
-            <FeelsTemp value={feelsMax} />
-            {" · "}
-            <RainWind
-              mm={wakeRainSum}
-              prob={wakeRainProb}
-              wind={day.windSpeedMax}
-            />
-            {outfit.flags.sunny && ` · ${tr("silné slunce")}`}
-          </p>
-        </div>
+        <p className="wear-headline">{tr(HEADLINE[outfit.accent])}</p>
         <ActivityPicker value={activity} onChange={setActivity} />
       </div>
 
-      <ul
-        className="wear-pieces"
-        style={
-          {
-            "--wear-cols": pieceCols(pieces.length),
-          } as CSSProperties
-        }
-      >
+      <ul className="wear-pieces">
         {pieces.map((it) => (
           <li className="wear-piece" key={it.label}>
             <span className="wear-piece-ic">
@@ -448,6 +418,27 @@ export default function WhatToWear({
           </li>
         ))}
       </ul>
+
+      {detailsOpen && (
+        <p className="wear-notes">
+          {tr("Pocitově")}{" "}
+          {!oneTemp && (
+            <>
+              <FeelsTemp value={feelsMin} /> {tr("až")}{" "}
+            </>
+          )}
+          <FeelsTemp value={feelsMax} />
+          {" · "}
+          <RainWind
+            // Celý den, stejně jako v kartě úplně nahoře. Oblečení se dál řídí
+            // jen deštěm přes den.
+            mm={day.precipitationSum}
+            prob={day.precipitationProbabilityMax}
+            wind={day.windSpeedMax}
+          />
+          {outfit.flags.sunny && ` · ${tr("silné slunce")}`}
+        </p>
+      )}
 
       {parts.length > 0 && (
         <ul className="wear-parts">
@@ -471,7 +462,7 @@ export default function WhatToWear({
         </ul>
       )}
 
-      <BestWindow hourly={hourly} date={date} />
+      {detailsOpen && <BestWindow hourly={hourly} date={date} />}
 
       <button
         type="button"
@@ -539,6 +530,8 @@ export function ActivityPicker({
           type="button"
           className={`wear-act ${value === a ? "on" : ""}`}
           aria-pressed={value === a}
+          aria-label={tr(ACTIVITY_LABEL[a])}
+          title={tr(ACTIVITY_LABEL[a])}
           onClick={() => onChange(a)}
         >
           <ActivityIcon kind={a} />
@@ -549,42 +542,43 @@ export function ActivityPicker({
   );
 }
 
+// Postavičky: plná hlava a silné končetiny, ať je póza čitelná i v 24 px.
+const ACTIVITY_FIGURE: Record<
+  Activity,
+  { head: [number, number]; body: string; prop?: string }
+> = {
+  sit: {
+    head: [10, 4],
+    body: "M10 8.6V14.4H15.6V20.8M10 9.4L14.2 11.6",
+    prop: "M5.6 9V21M5.6 17.6H12.4V21",
+  },
+  walk: {
+    head: [13, 3.6],
+    body: "M12.6 8.2L11.6 14L14.6 16.8L15.6 21.4M11.6 14L10.6 17.8L7.8 21.4M12.6 8.2L15.2 11.4L18 12.4M12.6 8.2L9 10L8 13.2",
+  },
+  run: {
+    head: [16, 3.8],
+    body: "M13.8 8L10.8 13.4L14.8 15.8L13.4 21.2M10.8 13.4L9 17.4L3.8 17.2M13.8 8L16.6 11.4L20.4 10.8M13.8 8L9 7.4L6.4 10.8",
+  },
+};
+
 export function ActivityIcon({ kind }: { kind: Activity }) {
-  const common = {
-    width: 24,
-    height: 24,
-    viewBox: "0 0 48 48",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 2.4,
-    strokeLinejoin: "round" as const,
-    strokeLinecap: "round" as const,
-    "aria-hidden": true,
-  };
-  switch (kind) {
-    case "sit":
-      return (
-        <svg {...common}>
-          <circle cx="22" cy="11" r="4" />
-          <path d="M18 17v10h10" />
-          <path d="M28 27v14M18 27l-4 8M28 34h8" />
-        </svg>
-      );
-    case "walk":
-      return (
-        <svg {...common}>
-          <circle cx="26" cy="10" r="4" />
-          <path d="M26 15l-4 9 6 5v13" />
-          <path d="M22 24l-6 3M28 29l6 4M22 42l6-8" />
-        </svg>
-      );
-    case "run":
-      return (
-        <svg {...common}>
-          <circle cx="28" cy="10" r="4" />
-          <path d="M28 15l-6 7 4 6-3 12" />
-          <path d="M22 22l-8 2M26 28l7 5M23 40l-6 3" />
-        </svg>
-      );
-  }
+  const { head, body, prop } = ACTIVITY_FIGURE[kind];
+  return (
+    <svg
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.4}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      {prop && <path d={prop} strokeWidth={1.5} strokeOpacity={0.6} />}
+      <path d={body} />
+      <circle cx={head[0]} cy={head[1]} r={2.3} fill="currentColor" stroke="none" />
+    </svg>
+  );
 }

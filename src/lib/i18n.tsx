@@ -33,13 +33,28 @@ const EN: Record<string, string> = {
   "Geolokace není v tomto prohlížeči dostupná.":
     "Geolocation isn’t available in this browser.",
   "Polohu se nepodařilo zjistit.": "Couldn’t determine your location.",
-  "předpověď pro": "forecast for",
   místo: "place",
-  na: "for",
   "{n} m n. m.": "{n} m a.s.l.",
   "Nadmořská výška předpovědi": "Forecast elevation",
   dnes: "today",
   "Vybrat místo": "Choose place",
+  "Vybrat den": "Choose day",
+  "Pršelo, {mm}": "It rained, {mm}",
+  Nepršelo: "It stayed dry",
+  "Ano, právě prší": "Yes, it’s raining",
+  "Ano, už za chvíli": "Yes, any minute",
+  "Nejspíš ano": "Probably yes",
+  "Ne, bude sucho": "No, staying dry",
+  "Dnes už ne": "Not anymore today",
+  "Dnes ne": "Not today",
+  "většinu dne": "most of the day",
+  "během hodiny": "within the hour",
+  "kolem {h} h": "around {h}:00",
+  "od {h} h": "from {h}:00",
+  "Bude sněžit, {when}": "Snow {when}",
+  "Možná sníh, {when}": "Maybe snow {when}",
+  "Ano, {when}": "Yes, {when}",
+  "Možná, {when}": "Maybe, {when}",
   "Přejít na dnešek": "Go to today",
   Dnes: "Today",
   "Radar srážek": "Precipitation radar",
@@ -60,15 +75,25 @@ const EN: Record<string, string> = {
     "Forecast by Open-Meteo. Models can be compared in the meteogram (eye icon → multi). ČHMÚ ALADIN covers only Czechia and a short window – switch to another model when it has no data.",
   "Vzniklo z frustrace, že chybělo počasí s intuitivním UX a přehledným zobrazením dat bez paywallu a reklam.":
     "Born out of frustration that there was no weather app with intuitive UX and a clear presentation of data without a paywall or ads.",
-  "Jste offline – zobrazuji naposledy uloženou předpověď.":
-    "You’re offline – showing the last saved forecast.",
   "Jste offline – zobrazuji uloženou předpověď z {when} ({rel}).":
     "You’re offline – showing a saved forecast from {when} ({rel}).",
   "Načítání trvá dlouho. Máme pro toto místo uloženou předpověď z {when} ({rel}).":
     "Loading is taking a while. We have a saved forecast for this place from {when} ({rel}).",
   "Zobrazit uloženou předpověď": "Show saved forecast",
-  "Zobrazuji uloženou předpověď ({rel}). Čerstvá data se stále načítají.":
-    "Showing a saved forecast ({rel}). Fresh data is still loading.",
+  "Uložená předpověď z {when} ({rel}).": "Saved forecast from {when} ({rel}).",
+  "Načíst čerstvou": "Load latest",
+  "Čerstvou předpověď se teď nepodařilo načíst.":
+    "Couldn’t load the latest forecast right now.",
+  "Předpověď se nepodařilo načíst": "Couldn’t load the forecast",
+  "Služba s předpovědí teď od vás dostala moc dotazů. Zkuste to za chvíli.":
+    "The forecast service got too many requests from you. Try again in a while.",
+  "Uložená předpověď pro toto místo": "Saved forecast for this place",
+  "Uložená místa": "Saved places",
+  "Uložené předpovědi": "Saved forecasts",
+  "Ukládají se samy pro oblíbená a naposledy otevřená místa. Hodí se bez připojení nebo při výpadku.":
+    "Saved automatically for your favourites and recently opened places. Handy offline or during an outage.",
+  "Další uložená místa": "Other saved places",
+  "Žádná uložená předpověď tu zatím není.": "There’s no saved forecast yet.",
   "Webkamery v okolí": "Nearby webcams",
   "Otevřít na Windy": "Open on Windy",
   živě: "live",
@@ -177,8 +202,6 @@ const EN: Record<string, string> = {
   "nejkratší den v roce": "shortest day of the year",
   "Historický normál (30 let)": "Historical normal (30 yr)",
   Normál: "Normal",
-  "Průměrná teplota pro daný den z let 2010–2024 (NASA POWER). Zobrazí se u grafu teploty.":
-    "Average temperature for the given day from 2010–2024 (NASA POWER). Shown on the temperature chart.",
   "Načítám…": "Loading…",
   "Historický normál se nepodařilo načíst. Zkus to prosím znovu.":
     "Couldn’t load the historical normal. Please try again.",
@@ -240,6 +263,7 @@ const EN: Record<string, string> = {
   "Nový název": "New name",
   Uložit: "Save",
   "Zrušit úpravu": "Cancel",
+  "Zobrazené dny v meteogramu": "Days shown in the meteogram",
   "Načíst starší týden": "Load older week",
   "Načíst starší týden historie": "Load an older week from history",
   "Starší historii se teď nepodařilo načíst. Zkuste to znovu.":
@@ -273,7 +297,6 @@ const EN: Record<string, string> = {
 
   // WhatToWear + OutfitTester
   "Co si vzít na sebe": "What to wear",
-  "Jak to počítám?": "How I calculate it?",
   "Jak to počítám": "How I calculate it",
   "Podle pocitové teploty {min}–{max}°": "Based on feels-like {min}–{max}°",
   Triko: "T-shirt",
@@ -552,7 +575,9 @@ const EN: Record<string, string> = {
   "šance na duhu večer": "rainbow chance in the evening",
 
   // Alternativní předpovědi v meteogramu
-  "Alternativní předpovědi (modely)": "Alternate predictions (models)",
+  "Alternativní předpovědi": "Alternate predictions",
+  "Srážky v grafu": "Rain in the chart",
+  "Nastavení grafu": "Chart settings",
   "Plocha ukazuje rozpětí světových modelů v danou hodinu. Úzká = shoda, široká = modely se rozcházejí a předpověď je méně jistá.":
     "The area shows the range of global models at each hour. Narrow = agreement, wide = models diverge and the forecast is less certain.",
 
@@ -814,23 +839,8 @@ const EN: Record<string, string> = {
 
   // models
   "Automaticky (nejlepší shoda)": "Automatic (best match)",
-  "DWD ICON (Německo)": "DWD ICON (Germany)",
-  "NOAA GFS (USA)": "NOAA GFS (USA)",
   "Météo-France (ARPEGE/AROME)": "Météo-France (ARPEGE/AROME)",
-  "ECMWF IFS (Evropa)": "ECMWF IFS (Europe)",
   "UK Met Office": "UK Met Office",
-  "KMA (Korea)": "KMA (Korea)",
-  "JMA (Japonsko)": "JMA (Japan)",
-  "MeteoSwiss ICON-CH (Švýcarsko)": "MeteoSwiss ICON-CH (Switzerland)",
-  "MET Norway (Norsko)": "MET Norway (Norway)",
-  "GEM (Kanada)": "GEM (Canada)",
-  "BOM ACCESS-G (Austrálie)": "BOM ACCESS-G (Australia)",
-  "CMA GRAPES (Čína)": "CMA GRAPES (China)",
-  "KNMI HARMONIE (Nizozemsko)": "KNMI HARMONIE (Netherlands)",
-  "DMI HARMONIE (Dánsko)": "DMI HARMONIE (Denmark)",
-  "ItaliaMeteo ARPAE (Itálie)": "ItaliaMeteo ARPAE (Italy)",
-  "GeoSphere AROME (Rakousko)": "GeoSphere AROME (Austria)",
-  "ČHMÚ ALADIN (Česko, 1 km)": "ČHMÚ ALADIN (Czechia, 1 km)",
 };
 
 // Přeloží text podle aktuálního jazyka. Podporuje {placeholder} náhrady.

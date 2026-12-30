@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { tr } from "../lib/i18n";
-import { useBodyScrollLock } from "../lib/scrollLock";
+import Modal from "./Modal";
 
 export interface WidgetDef {
   id: string;
@@ -43,21 +42,11 @@ export default function CustomizeContent({
   const [dragId, setDragId] = useState<string | null>(null);
   const rowsRef = useRef<Map<string, HTMLElement>>(new Map());
 
-  useBodyScrollLock(true);
-
   // Změny hned promítneme do rodiče (a tím do localStorage).
   useEffect(() => {
     onChange(enabled, hidden);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, hidden]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const labelFor = (id: string) =>
     tr(defs.find((d) => d.id === id)?.label ?? id);
@@ -103,104 +92,71 @@ export default function CustomizeContent({
     window.addEventListener("pointercancel", up);
   };
 
-  return createPortal(
-    <div
-      className="dbg-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label={tr("Přizpůsobit obsah")}
-    >
-      <div className="dbg-backdrop" onClick={onClose} />
-      <div className="dbg-sheet cz-sheet">
-        <div className="dbg-head">
-          <h2>{tr("Přizpůsobit obsah")}</h2>
-          <button
-            className="dbg-close"
-            onClick={onClose}
-            aria-label={tr("Zavřít")}
-          >
-            <CloseX />
-          </button>
+  return (
+    <Modal className="cz-sheet" title={tr("Přizpůsobit obsah")} onClose={onClose}>
+      <div className="cz-body">
+        <p className="cz-note">
+          {tr("Přetáhni sekce za úchyt a seřaď je. Skryté můžeš zase přidat.")}
+        </p>
+
+        <div className="cz-list">
+          {enabled.map((id) => (
+            <div
+              key={id}
+              ref={(el) => {
+                if (el) rowsRef.current.set(id, el);
+                else rowsRef.current.delete(id);
+              }}
+              className={`cz-row ${dragId === id ? "dragging" : ""}`}
+            >
+              <button
+                type="button"
+                className="cz-handle"
+                onPointerDown={(e) => startDrag(e, id)}
+                aria-label={tr("Přetáhnout")}
+                title={tr("Přetáhnout")}
+              >
+                <GripGlyph />
+              </button>
+              <span className="cz-name">{labelFor(id)}</span>
+              <button
+                type="button"
+                className="cz-remove"
+                onClick={() => remove(id)}
+                aria-label={tr("Odebrat")}
+                title={tr("Odebrat")}
+              >
+                <MinusGlyph />
+              </button>
+            </div>
+          ))}
+          {enabled.length === 0 && (
+            <p className="cz-empty">{tr("Vše skryto – přidej sekce níže.")}</p>
+          )}
         </div>
 
-        <div className="cz-body">
-          <p className="cz-note">
-            {tr("Přetáhni sekce za úchyt a seřaď je. Skryté můžeš zase přidat.")}
-          </p>
-
-          <div className="cz-list">
-            {enabled.map((id) => (
-              <div
-                key={id}
-                ref={(el) => {
-                  if (el) rowsRef.current.set(id, el);
-                  else rowsRef.current.delete(id);
-                }}
-                className={`cz-row ${dragId === id ? "dragging" : ""}`}
-              >
-                <button
-                  type="button"
-                  className="cz-handle"
-                  onPointerDown={(e) => startDrag(e, id)}
-                  aria-label={tr("Přetáhnout")}
-                  title={tr("Přetáhnout")}
-                >
-                  <GripGlyph />
-                </button>
+        {hidden.length > 0 && (
+          <div className="cz-add">
+            <div className="cz-add-title">{tr("Skryté sekce")}</div>
+            {hidden.map((id) => (
+              <div key={id} className="cz-row cz-row-hidden">
                 <span className="cz-name">{labelFor(id)}</span>
                 <button
                   type="button"
-                  className="cz-remove"
-                  onClick={() => remove(id)}
-                  aria-label={tr("Odebrat")}
-                  title={tr("Odebrat")}
+                  className="cz-add-btn"
+                  onClick={() => add(id)}
+                  aria-label={tr("Přidat")}
+                  title={tr("Přidat")}
                 >
-                  <MinusGlyph />
+                  <PlusGlyph />
+                  <span>{tr("Přidat")}</span>
                 </button>
               </div>
             ))}
-            {enabled.length === 0 && (
-              <p className="cz-empty">{tr("Vše skryto – přidej sekce níže.")}</p>
-            )}
           </div>
-
-          {hidden.length > 0 && (
-            <div className="cz-add">
-              <div className="cz-add-title">{tr("Skryté sekce")}</div>
-              {hidden.map((id) => (
-                <div key={id} className="cz-row cz-row-hidden">
-                  <span className="cz-name">{labelFor(id)}</span>
-                  <button
-                    type="button"
-                    className="cz-add-btn"
-                    onClick={() => add(id)}
-                    aria-label={tr("Přidat")}
-                    title={tr("Přidat")}
-                  >
-                    <PlusGlyph />
-                    <span>{tr("Přidat")}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
       </div>
-    </div>,
-    document.body,
-  );
-}
-
-function CloseX() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M6 6l12 12M18 6L6 18"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
+    </Modal>
   );
 }
 

@@ -1,4 +1,4 @@
-import { getLang } from "./i18n";
+import { getLang, tr } from "./i18n";
 
 // --- Časová zóna lokality ---------------------------------------------------
 // Open-Meteo vrací „naivní" lokální časy lokality bez offsetu (např.
@@ -292,4 +292,32 @@ export function windDescription(ms: number, deg: number): string {
   return en
     ? `${windStrength(ms)} from the ${DIR_FROM_EN[idx]}`
     : `${windStrength(ms)} od ${DIR_GENITIVE_CS[idx]}`;
+}
+
+/** Úhrn srážek: do 10 mm na desetiny, výš na celé. */
+export function fmtMm(n: number): string {
+  if (!Number.isFinite(n) || n < 0.05) return "0 mm";
+  if (n < 10) return `${n.toFixed(1).replace(/\.0$/, "")} mm`;
+  return `${Math.round(n)} mm`;
+}
+
+/** Stáří dat: „před 5 min“, „před 3 h“, „před 2 dny“. */
+export function relUpdated(from: number, now: number): string {
+  const s = Math.max(0, Math.round((now - from) / 1000));
+  if (s < 60) return tr("právě teď");
+  const m = Math.round(s / 60);
+  if (m < 60) return tr("před {n} min", { n: m });
+  const h = Math.round(m / 60);
+  if (h < 48) return tr("před {n} h", { n: h });
+  return tr("před {n} dny", { n: Math.round(h / 24) });
+}
+
+/** Kdy se předpověď uložila: „30. 12. 14:05“. */
+export function savedAtLabel(at: number): string {
+  return new Date(at).toLocaleString(getLang() === "en" ? "en-GB" : "cs-CZ", {
+    day: "numeric",
+    month: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }

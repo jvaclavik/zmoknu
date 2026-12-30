@@ -151,13 +151,6 @@
       :root[data-theme="light"] #boot .s {
         background: rgba(28, 40, 66, 0.07);
       }
-      :root[data-theme="light"] #boot .b-text {
-        color: rgba(19, 24, 38, 0.55);
-      }
-      :root[data-theme="light"] #boot .b-locate {
-        background: rgba(28, 40, 66, 0.05);
-        border-color: rgba(28, 40, 66, 0.1);
-      }
       :root[data-theme="light"] #boot .b-hero-rest {
         border-left-color: rgba(28, 40, 66, 0.12);
       }
@@ -242,7 +235,7 @@
         z-index: 4;
         display: flex;
         flex-direction: column;
-        gap: 3px;
+        gap: 8px;
         padding: calc(8px + env(safe-area-inset-top, 0px)) 0 8px;
         margin-bottom: 16px;
       }
@@ -261,36 +254,37 @@
         backdrop-filter: blur(18px) saturate(140%);
         border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       }
-      #boot .b-row1 {
+      /* Shodně s .hb-main / .hb-title / .hb-side v index.css. */
+      #boot .b-main {
         display: flex;
         align-items: center;
+        gap: 10px;
+      }
+      #boot .b-title {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      #boot .b-answer {
+        width: 84px;
+        height: 12px;
+        margin: 2px 0;
+        border-radius: 6px;
+      }
+      #boot .b-side {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
         gap: 8px;
       }
-      /* Výška 2. řádku odpovídá reálné větě „předpověď pro … na …". */
-      #boot .b-row2 {
-        display: flex;
-        align-items: center;
-        min-height: 24px;
-      }
-      #boot .b-text {
-        font-size: 0.88rem;
-        font-weight: 500;
-        line-height: 1.35;
-        color: rgba(238, 242, 251, 0.55);
-        white-space: nowrap;
-      }
       #boot .b-pick {
-        display: inline-block;
-        height: 22px;
-        border-radius: 7px;
-        vertical-align: middle;
-        position: relative;
-        top: -1px;
-        margin: 0 2px;
+        height: 28px;
+        border-radius: 9px;
       }
       #boot .b-logo {
-        height: 26px;
-        width: 25px;
+        height: 42px;
+        width: 40px;
         display: block;
         background: url(/logo.svg) center / contain no-repeat;
       }
@@ -299,22 +293,14 @@
       }
       #boot .b-brand {
         font-weight: 800;
-        font-size: 1.02rem;
+        font-size: 1.2rem;
+        line-height: 1.2;
         letter-spacing: -0.02em;
         color: #eef2fb;
       }
       #boot .b-brand i {
         color: #5bb6ff;
         font-style: normal;
-      }
-      #boot .b-locate {
-        margin-left: auto;
-        width: 30px;
-        height: 30px;
-        border-radius: 999px;
-        flex-shrink: 0;
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.1);
       }
       #boot .b-card {
         --card-px: 18px;
@@ -473,14 +459,9 @@
       }
       #boot .b-witem {
         flex: 0 0 auto;
-        width: 92px;
-        height: 104px;
-        border-radius: 14px;
-      }
-      #boot .b-bestwin {
-        height: 44px;
-        border-radius: 14px;
-        margin-top: 12px;
+        width: 68px;
+        height: 68px;
+        border-radius: 50%;
       }
       #boot .has-more {
         position: relative;
@@ -601,8 +582,12 @@
         #boot {
           --px: 10px;
         }
-        #boot .b-top {
-          gap: 4px;
+        #boot .b-main {
+          min-height: 74px;
+        }
+        #boot .b-pick {
+          height: 33px;
+          border-radius: 10px;
         }
       }
     </style>
@@ -613,13 +598,16 @@
     <div id="boot" aria-hidden="true">
         <div class="b-rain" id="b-rain"></div>
         <div class="b-top">
-          <div class="b-row1">
+          <div class="b-main">
             <span class="b-logo" aria-hidden="true"></span>
-            <span class="b-brand">zmoknu<i>?</i></span>
-            <span class="b-locate" aria-hidden="true"></span>
-          </div>
-          <div class="b-row2">
-            <span class="b-text">předpověď pro <span class="s b-pick" style="width: 88px"></span> na <span class="s b-pick" style="width: 72px"></span></span>
+            <div class="b-title">
+              <span class="b-brand">zmoknu<i>?</i></span>
+              <span class="s b-answer"></span>
+            </div>
+            <div class="b-side">
+              <span class="s b-pick" style="width: 100px"></span>
+              <span class="s b-pick" style="width: 78px"></span>
+            </div>
           </div>
         </div>
 
@@ -679,7 +667,6 @@
             <div class="s b-witem"></div>
             <div class="s b-witem"></div>
           </div>
-          <div class="s b-bestwin"></div>
         </div>
 
         <!-- Výhled -->

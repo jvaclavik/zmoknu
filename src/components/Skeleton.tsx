@@ -71,14 +71,13 @@ export default function Skeleton() {
               <div className="skel skel-stat" key={i} />
             ))}
           </div>
-          <div className="skel skel-typeinfo" />
           <div className="skel skel-block skel-mg-plot" />
+          <div className="skel skel-typeinfo" />
         </section>
 
         <section className="card skel-has-more">
           <div className="skel-split" style={{ marginBottom: 14 }}>
             <div className="skel skel-line" style={{ width: "46%", height: 12 }} />
-            <div className="skel skel-how" />
           </div>
           <div className="skel-acts">
             {Array.from({ length: 3 }).map((_, i) => (
@@ -90,7 +89,6 @@ export default function Skeleton() {
               <div className="skel skel-wear-item" key={i} />
             ))}
           </div>
-          <div className="skel skel-block skel-bestwin" />
         </section>
 
         <section className="card skel-has-more">

@@ -4,6 +4,7 @@ import type { CurrentWeather, DailyPoint, HourlyPoint, Minutely15 } from "../typ
 import { dayHeadline } from "../lib/summary";
 import { computeNowcast } from "../lib/nowcast";
 import { fetchModelSeries, type ModelSeries } from "../lib/openMeteo";
+import { fmtMm } from "../lib/format";
 import { tr } from "../lib/i18n";
 import { WEATHER_MODELS } from "../lib/models";
 import { describeWeather } from "../lib/weatherCodes";
@@ -15,6 +16,7 @@ import {
   localPrecipText,
   type LocalPrecip,
 } from "../lib/radarNowcast";
+import type { RainSoon } from "../lib/rainAnswer";
 import WeatherIcon from "./WeatherIcon";
 
 interface Props {
@@ -31,6 +33,8 @@ interface Props {
   feelsMax?: number;
   feelsMin?: number;
   onOpenRadar?: () => void;
+  /** Hlavička podle toho odpovídá na „zmoknu?“, ať si s kartou neodporují. */
+  onRainSoon?: (soon: RainSoon) => void;
 }
 
 // Pro shodu porovnáváme všechny modely nabízené v appce (kromě automatického
@@ -80,6 +84,7 @@ export default function SmartSummary({
   utcOffset,
   feelsMax,
   onOpenRadar,
+  onRainSoon,
 }: Props) {
   const [activity] = useStoredState<Activity>("wear.activity", "walk");
   const text = dayHeadline(day, hourly, date);
@@ -112,6 +117,16 @@ export default function SmartSummary({
     : modelNowcast
       ? { kind: modelNowcast.kind, text: modelNowcast.text }
       : null;
+
+  const rainSoon: RainSoon = !nowcast
+    ? null
+    : nowcast.kind === "starting"
+      ? "soon"
+      : "now";
+  useEffect(() => {
+    onRainSoon?.(rainSoon);
+    return () => onRainSoon?.(null);
+  }, [rainSoon, onRainSoon]);
 
   const [series, setSeries] = useState<ModelSeries[] | null>(null);
   useEffect(() => {
@@ -225,15 +240,6 @@ export default function SmartSummary({
       </div>
     </section>
   );
-}
-
-function fmtMm(n: number): string {
-  if (!Number.isFinite(n) || n < 0.05) return "0 mm";
-  if (n < 10) {
-    const s = n.toFixed(1);
-    return `${s.endsWith(".0") ? s.slice(0, -2) : s} mm`;
-  }
-  return `${Math.round(n)} mm`;
 }
 
 function HeroFacts({

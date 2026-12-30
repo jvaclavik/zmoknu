@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { ModalClose } from "./Modal";
 import { tr } from "../lib/i18n";
 import { reverseGeocode, searchLocations } from "../lib/openMeteo";
 import { useBodyScrollLock } from "../lib/scrollLock";
@@ -506,14 +507,7 @@ export default function SearchBar({
           <h2 className="locpick-title" id={`${previewId}-title`}>
             {title ?? tr("Vybrat místo")}
           </h2>
-          <button
-            type="button"
-            className="locpick-close"
-            onClick={onClose}
-            aria-label={tr("Zavřít")}
-          >
-            <CloseX />
-          </button>
+          <ModalClose onClose={onClose} />
         </div>
 
         <div className="locpick-search">

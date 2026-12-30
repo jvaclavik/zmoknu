@@ -341,7 +341,10 @@ export default function HourlyForecast({
         <span />
         <span className="ta-r">{tr("Teplota")}</span>
         <span className="ta-r">{tr("Srážky")}</span>
-        <span className="ta-r">{tr("Vítr (m/s)")}</span>
+        <span className="ta-r">
+          <span className="yr-wind-wide">{tr("Vítr (m/s)")}</span>
+          <span className="yr-wind-narrow">{tr("Vítr")}</span>
+        </span>
         <span />
       </div>
 
