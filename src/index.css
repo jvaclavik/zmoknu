@@ -12,6 +12,9 @@
   --bg-2: #0a1120;
   /* Fallback, dokud není nastavené data-sky (nebo mimo sky motiv). */
   --sky-mid: #0a1120;
+  /* Stejný gradient jako pozadí stránky (bez `fixed` – to se přidá při použití).
+     Sticky lišta meteogramu ho potřebuje, aby po sundání karty splynula se stránkou. */
+  --page-bg-image: linear-gradient(160deg, var(--bg-1), var(--bg-2));
   --card: rgba(var(--ov-rgb), 0.06);
   --card-border: rgba(var(--ov-rgb), 0.1);
   --text: #eef2fb;
@@ -28,6 +31,8 @@
      --tabbar-safe = home indicator, ale ne dvakrát když už --vv-bottom
      zvedá bar nad systémovou lištu. */
   --vv-bottom: 0px;
+  /* Výška hlavičky dnů v meteogramu. */
+  --mg-days-h: 28px;
   --tabbar-pad-y: 6px;
   --tabbar-btn: 48px;
   --tabbar-content: calc(var(--tabbar-pad-y) * 2 + var(--tabbar-btn));
@@ -129,7 +134,8 @@ body {
    (rubber-band). Body je průhledné, takže html i obsah sdílí jeden a týž
    gradient a nemůže mezi nimi vzniknout barevný přechod. */
 html {
-  background: linear-gradient(160deg, var(--bg-1), var(--bg-2)) fixed;
+  background-image: var(--page-bg-image);
+  background-attachment: fixed;
   transition: background 0.8s ease;
 }
 
@@ -151,45 +157,45 @@ body {
    ho preload v index.html mohl nastavit z localStorage ještě před Reactem.
    --sky-mid = tón uprostřed gradientu (pilulky na hraně karty, ať překryjí border). */
 :root[data-sky="clear"] {
-  background: linear-gradient(160deg, #0d2a4d, #102f54 60%, #143f66) fixed;
+  --page-bg-image: linear-gradient(160deg, #0d2a4d, #102f54 60%, #143f66);
   --sky-mid: #102f54;
 }
 :root[data-sky="cloud"] {
-  background: linear-gradient(160deg, #141b29, #1f2838) fixed;
+  --page-bg-image: linear-gradient(160deg, #141b29, #1f2838);
   --sky-mid: #1a2130;
 }
 :root[data-sky="rain"] {
-  background: linear-gradient(160deg, #0d141d, #18222e) fixed;
+  --page-bg-image: linear-gradient(160deg, #0d141d, #18222e);
   --sky-mid: #121b26;
 }
 :root[data-sky="snow"] {
-  background: linear-gradient(160deg, #182032, #28324d) fixed;
+  --page-bg-image: linear-gradient(160deg, #182032, #28324d);
   --sky-mid: #20293f;
 }
 :root[data-sky="night"] {
-  background: linear-gradient(160deg, #03060d, #080e1a) fixed;
+  --page-bg-image: linear-gradient(160deg, #03060d, #080e1a);
   --sky-mid: #050a14;
 }
 
 /* Světlé varianty obloh – vyšší specificita přebije tmavé data-sky výše. */
 :root[data-theme="light"][data-sky="clear"] {
-  background: linear-gradient(160deg, #dcecff, #eaf4ff 60%, #f3f8ff) fixed;
+  --page-bg-image: linear-gradient(160deg, #dcecff, #eaf4ff 60%, #f3f8ff);
   --sky-mid: #e3f0ff;
 }
 :root[data-theme="light"][data-sky="cloud"] {
-  background: linear-gradient(160deg, #dde5f1, #eef1f7) fixed;
+  --page-bg-image: linear-gradient(160deg, #dde5f1, #eef1f7);
   --sky-mid: #e6ecf4;
 }
 :root[data-theme="light"][data-sky="rain"] {
-  background: linear-gradient(160deg, #d5dfea, #e5ebf3) fixed;
+  --page-bg-image: linear-gradient(160deg, #d5dfea, #e5ebf3);
   --sky-mid: #dde4ee;
 }
 :root[data-theme="light"][data-sky="snow"] {
-  background: linear-gradient(160deg, #e8eef7, #f5f8fc) fixed;
+  --page-bg-image: linear-gradient(160deg, #e8eef7, #f5f8fc);
   --sky-mid: #eef3f9;
 }
 :root[data-theme="light"][data-sky="night"] {
-  background: linear-gradient(160deg, #cdd7ea, #dce4f2) fixed;
+  --page-bg-image: linear-gradient(160deg, #cdd7ea, #dce4f2);
   --sky-mid: #d5deec;
 }
 
@@ -1153,6 +1159,11 @@ body::before {
   cursor: pointer;
   z-index: 1;
 }
+/* Nad živou mapou tlačítko propouští gesta; klepnutí hlásí mapa sama. */
+.locpick-preview:has(.maplibregl-canvas) > .locpick-preview-open {
+  pointer-events: none;
+  overflow: hidden;
+}
 .locpick-preview-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -1373,9 +1384,15 @@ body::before {
   flex: 1;
   min-height: 0;
 }
-.mappick-map .maplibregl-map {
+.mappick-map .mappick-canvas {
   position: absolute;
   inset: 0;
+  touch-action: none;
+}
+/* Tlačítka +/− na velikost prstu. */
+.mappick-map .maplibregl-ctrl-group button {
+  width: 42px;
+  height: 42px;
 }
 .mappick-crosshair {
   position: absolute;
@@ -4013,24 +4030,32 @@ input[type="range"]::-moz-range-thumb {
   overflow: hidden;
   --mg-plot-bottom-pad: 20px;
   --mg-day-edge: 1.5px;
-  --mg-day-bracket: 2.5px;
-  --mg-day-pill-edge: 1px;
   padding-bottom: var(--mg-plot-bottom-pad);
 }
-/* Svislé oddělovače dnů (půlnoc) – stejná linka jako mezi grafy v zásobníku. */
-.mg-day-dividers {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2;
+/* Sudý a lichý den. Čára mezi dny je pryč, sloupce se střídají tónem. */
+.mg-daycol {
+  fill: rgba(0, 0, 0, 0.18);
 }
-.mg-day-divider {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: rgba(var(--ov-rgb), 0.12);
+.mg-daycol.odd {
+  fill: rgba(255, 255, 255, 0.06);
+}
+:root[data-theme="light"] .mg-daycol {
+  fill: rgba(28, 40, 66, 0.04);
+}
+:root[data-theme="light"] .mg-daycol.odd {
+  fill: rgba(28, 40, 66, 0.1);
+}
+.mg-icons-shade.daycol {
+  background: rgba(0, 0, 0, 0.18);
+}
+.mg-icons-shade.daycol.odd {
+  background: rgba(255, 255, 255, 0.06);
+}
+:root[data-theme="light"] .mg-icons-shade.daycol {
+  background: rgba(28, 40, 66, 0.04);
+}
+:root[data-theme="light"] .mg-icons-shade.daycol.odd {
+  background: rgba(28, 40, 66, 0.1);
 }
 .mg-plots-sticky {
   position: sticky;
@@ -4126,184 +4151,125 @@ input[type="range"]::-moz-range-thumb {
 }
 .mg-plot-head {
   position: relative;
-  z-index: 1;
   margin: 0;
   padding: 0;
   overflow: visible;
 }
-.mg-plot-head .mg-plot-hair {
-  z-index: 1;
+/* Plocha modelů nesmí přetéct pod spodní okraj sloupců dnů. */
+.mg-plot-chart > .mg-svg:not(.mg-svg-labels) {
+  overflow: hidden;
 }
-.mg-plot-axis {
+.mg-tip-row {
+  position: relative;
+}
+.mg-tip-row .mg-svg {
   position: relative;
   z-index: 1;
-  margin: 0;
-  padding: 0;
-  line-height: 0;
-  overflow: visible;
 }
 .mg-plot-chrome,
-.mg-plot-axis,
-.meteogram-plot,
-.mg-active-day-col {
+.meteogram-plot {
   --mg-day-edge: 1.5px;
-  --mg-day-bracket: 2.5px;
-  --mg-day-pill-edge: 1px;
 }
-/* Sloupec vybraného dne – svislé vodítka + rohové značky, bez výplně. */
+/* Hlavička dnů – buňka přes celou šířku dne, tónovaná stejně jako sloupec. */
+.mg-days {
+  position: relative;
+  height: var(--mg-days-h);
+}
+.mg-day {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.mg-day:disabled {
+  cursor: default;
+}
+.mg-day.odd {
+  background: rgba(255, 255, 255, 0.06);
+}
+:root[data-theme="light"] .mg-day {
+  background: rgba(28, 40, 66, 0.04);
+}
+:root[data-theme="light"] .mg-day.odd {
+  background: rgba(28, 40, 66, 0.1);
+}
+.mg-day.selected,
+:root[data-theme="light"] .mg-day.selected {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+}
+.mg-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .mg-day:not(.selected):not(:disabled):hover {
+    color: var(--text);
+    box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+}
+/* Rám vybraného dne – navazuje na jeho buňku v hlavičce a vede až dolů. */
 .mg-active-day-col {
   position: absolute;
   top: 0;
   bottom: 0;
-  box-sizing: border-box;
   pointer-events: none;
-  z-index: 0;
-  border: none;
-  background: none;
-  box-shadow: none;
-}
-.mg-active-day-col::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: rgba(0, 0, 0, 0.11);
-}
-.mg-active-day-col.seg-chrome::before,
-.mg-active-day-col.seg-full::before {
-  top: var(--mg-ad-edge-top, 0);
-}
-:root[data-theme="light"] .mg-active-day-col::before {
-  background: rgba(20, 30, 55, 0.08);
+  z-index: 3;
+  /* Na celku, ne na hranách – v rozích by se průhlednost sčítala. */
+  opacity: 0.7;
 }
 .mg-active-day-col.seg-stack,
 .mg-active-day-col.seg-full {
   bottom: var(--mg-plot-bottom-pad, 20px);
 }
-.mg-active-day-col.seg-top {
-  display: none;
-}
-.mg-active-day-col.seg-chrome .mg-ad-edge-l,
-.mg-active-day-col.seg-chrome .mg-ad-edge-r,
-.mg-active-day-col.seg-full .mg-ad-edge-l,
-.mg-active-day-col.seg-full .mg-ad-edge-r {
-  top: var(--mg-ad-edge-top, 0);
-}
-.mg-day-bracket path {
-  stroke: var(--accent);
-  stroke-width: var(--mg-day-bracket, 2.5px);
-  stroke-linecap: butt;
-  stroke-linejoin: miter;
-  fill: none;
-  vector-effect: non-scaling-stroke;
-  shape-rendering: geometricPrecision;
-}
 .mg-ad-edge {
   position: absolute;
+  background: var(--accent);
+}
+.mg-ad-edge-l,
+.mg-ad-edge-r {
   top: 0;
   bottom: 0;
   width: var(--mg-day-edge, 1.5px);
-  border-radius: 1px;
-  background: var(--accent);
-  box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .mg-ad-edge-l {
   left: 0;
-  margin-left: calc(var(--mg-day-edge, 1.5px) / -2);
 }
 .mg-ad-edge-r {
   right: 0;
-  margin-right: calc(var(--mg-day-edge, 1.5px) / -2);
 }
-.mg-active-day-col.seg-stack .mg-ad-edge-l,
-.mg-active-day-col.seg-stack .mg-ad-edge-r,
-.mg-active-day-col.seg-full .mg-ad-edge-l,
-.mg-active-day-col.seg-full .mg-ad-edge-r {
-  bottom: calc(var(--mg-day-edge, 1.5px) / 2);
-}
-.mg-active-day-col.seg-full .mg-ad-edge-b {
-  top: auto;
-  bottom: calc(var(--mg-day-edge, 1.5px) / 2);
+.mg-ad-edge-t,
+.mg-ad-edge-b {
   left: 0;
   right: 0;
-  width: auto;
   height: var(--mg-day-edge, 1.5px);
-  margin: 0;
 }
-.mg-active-day-col.seg-stack .mg-ad-edge-b {
-  top: auto;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  width: auto;
-  height: var(--mg-day-edge, 1.5px);
-  margin: 0;
-}
-.mg-ad-cap {
-  position: absolute;
-  height: calc(var(--mg-day-edge, 1.5px) + 1px);
-  width: min(24px, 22%);
-  border-radius: 1px;
-  background: var(--accent);
-  box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 26%, transparent);
-}
-.mg-ad-cap-tl {
+.mg-ad-edge-t {
   top: 0;
-  left: 0;
+  height: 2.5px;
 }
-.mg-ad-cap-tr {
-  top: 0;
-  right: 0;
-}
-.mg-ad-cap-bl {
+.mg-ad-edge-b {
   bottom: 0;
-  left: 0;
-  margin-left: calc(var(--mg-day-edge, 1.5px) / -2);
 }
-.mg-ad-cap-br {
-  bottom: 0;
-  right: 0;
-  margin-right: calc(var(--mg-day-edge, 1.5px) / -2);
-}
-:root[data-theme="light"] .mg-ad-edge,
-:root[data-theme="light"] .mg-ad-cap {
-  box-shadow: none;
-}
-.mg-day-pill {
-  fill: var(--card-solid);
-  stroke: var(--accent);
-  stroke-width: var(--mg-day-pill-edge, 1px);
-}
-.mg-day-pill.inactive {
-  fill: transparent;
-  stroke: transparent;
-  stroke-width: var(--mg-day-pill-edge, 1px);
-}
-/* Kurzor a „Teď" – svislé čáry; v HTML jen pruh ikon (multi), jinak v SVG. */
-.mg-plot-hair {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1.5px;
-  margin-left: -0.75px;
-  background: rgba(255, 255, 255, 0.88);
-  pointer-events: none;
-  z-index: 1;
-}
-.mg-plot-hair.now {
-  width: 2px;
-  margin-left: -1px;
-  background: repeating-linear-gradient(
-    to bottom,
-    var(--now, rgba(255, 209, 102, 0.9)) 0 4px,
-    transparent 4px 7px
-  );
-}
+/* Kurzor a „Teď" – svislé čáry. */
 .mg-hair-line {
   stroke: rgba(255, 255, 255, 0.88);
   stroke-width: 1.5;
   pointer-events: none;
+}
+:root[data-theme="light"] .mg-hair-line:not(.now) {
+  stroke: rgba(28, 40, 66, 0.7);
 }
 .mg-hair-line.now {
   stroke: var(--now, rgba(255, 209, 102, 0.9));
@@ -4313,7 +4279,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .mg-cursor-tip {
   position: absolute;
-  top: -6px;
+  top: 2px;
   z-index: 5;
   transform: translateX(-50%);
   padding: 2px 8px;
@@ -4329,13 +4295,14 @@ input[type="range"]::-moz-range-thumb {
   white-space: nowrap;
   isolation: isolate;
 }
-.mg-plot-axis .mg-cursor-tip {
-  top: -5px;
-}
 :root[data-theme="light"] .mg-cursor-tip {
   background: var(--card-solid);
   border-color: rgba(28, 40, 66, 0.14);
   color: #1a2740;
+}
+/* Blesk u bouřky nesmí sedět na názvu dne. */
+.meteogram-plot > .mg-days ~ .mg-storm-layer {
+  top: var(--mg-days-h);
 }
 /* Bouřkové úseky – svislý fialový pruh přes celou výšku bloku včetně ikon. */
 .mg-storm-layer {
@@ -4362,29 +4329,8 @@ input[type="range"]::-moz-range-thumb {
   display: block;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.35));
 }
-.mg-svg-axis {
-  position: relative;
-  z-index: 2;
-  display: block;
-  overflow: visible;
-}
 .mg-hairs-svg {
   pointer-events: none;
-}
-/* Osa dnů nad zásobníkem grafů: čistý text bez podkladu i bez obtahu –
-   nekreslí se přes žádnou křivku, takže „pozadí" pro čitelnost nepotřebuje. */
-.mg-svg-axis .mg-daylabel {
-  stroke: none;
-  paint-order: normal;
-}
-/* Vybraný den (typicky „Dnes") drží barvu accentu – stejnou, jakou má pill
-   vybraného dne v jediném grafu. Platí i pro dnešek, ať se barva nemění podle
-   toho, jestli je zapnuto víc grafů. */
-.mg-svg-axis .mg-daylabel.selected,
-.mg-svg-axis .mg-daylabel.selected.today {
-  fill: var(--accent);
-  font-size: 11px;
-  font-weight: 800;
 }
 .mg-plots-stack {
   position: relative;
@@ -4416,6 +4362,7 @@ input[type="range"]::-moz-range-thumb {
   background: rgba(var(--ov-rgb), 0.12);
 }
 .mg-plots-stack .meteogram-plot {
+  border-radius: 0;
   margin: 0;
   padding-bottom: 0;
 }
@@ -4535,19 +4482,59 @@ input[type="range"]::-moz-range-thumb {
   overflow: hidden;
   /* Svislé tažení = scroll stránky; vodorovné řeší JS (scrub). */
   touch-action: pan-y;
-  cursor: crosshair;
+  cursor: default;
   /* Na iOS zabraň lupě a označování textu při dotyku v grafu. */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
+/* Široký monitor: meteogram je širší než sloupec karet. Panel by tu byl
+   obří deska – sundáme ho, ať graf sedí přímo na pozadí stránky. Pod 1460px
+   je stejně široký jako ostatní karty, tam panel zůstává. */
+@media (min-width: 1461px) {
+  .col-main > .meteogram-card,
+  .col-main > .meteogram-card-multi {
+    /* width: auto ať záporné okraje rozšíří box až na viewport
+       (width: 100% by pravý kraj nechal o padding stránky kratší). */
+    width: auto;
+    margin-left: calc(-1 * var(--app-pad-left));
+    margin-right: calc(-1 * var(--app-pad-right));
+    background: none;
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  /* Graf jde od kraje ke kraji, ale nadpis, statistiky a legenda drží šířku
+     sloupce jako ostatní karty. */
+  .col-main > .meteogram-card > :not(.meteogram-plot, .mg-plots-wrap) {
+    max-width: var(--col-max);
+    margin-inline: auto;
+  }
+  .col-main > .meteogram-card > .mg-compare-legend-wrap {
+    padding-inline: 0;
+  }
+  .mg-sticky-legend {
+    max-width: calc(var(--col-max) + 2 * var(--card-px));
+    margin-inline: auto;
+  }
+  .mg-plots-sticky::before {
+    /* `fixed` zarovná gradient na viewport, stejně jako pozadí <html>. */
+    background: none;
+    background-image: var(--page-bg-image);
+    background-attachment: fixed;
+  }
+  .meteogram-plot,
+  .mg-plots-graphs {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
 .mg-plot-chart {
   position: relative;
-  z-index: 1;
 }
 .mg-icons {
   position: relative;
-  height: 22px;
+  height: 26px;
   margin-bottom: 0;
   overflow: hidden;
   z-index: 2;
@@ -4608,7 +4595,7 @@ input[type="range"]::-moz-range-thumb {
   position: absolute;
   z-index: 2;
   transform: translateX(-50%);
-  top: 0;
+  top: 3px;
 }
 .mg-icon.row-a {
   top: 0;
@@ -4673,6 +4660,7 @@ input[type="range"]::-moz-range-thumb {
   position: relative;
   z-index: 2;
   display: block;
+  overflow: visible;
   pointer-events: auto;
   touch-action: pan-y;
 }
@@ -4701,21 +4689,6 @@ input[type="range"]::-moz-range-thumb {
   font-weight: 700;
   letter-spacing: 0.01em;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-.mg-daylabel {
-  fill: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-  paint-order: stroke;
-  stroke: rgba(var(--panel-rgb), 0.85);
-  stroke-width: 3px;
-}
-.mg-daylabel.selected,
-.mg-daylabel.selected.today {
-  fill: var(--accent);
-  stroke: none;
-  font-size: 11px;
-  font-weight: 800;
 }
 .mg-hourlabel {
   fill: var(--muted);
@@ -6808,8 +6781,9 @@ html.radar-open body {
   position: fixed;
   inset: 0;
   z-index: 5000;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 16px;
   padding-top: max(16px, env(safe-area-inset-top));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
@@ -8388,9 +8362,20 @@ html.radar-open body {
   position: fixed;
   inset: 0;
   z-index: 3000;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 16px;
+  padding-top: max(16px, var(--sat, 0px), env(safe-area-inset-top, 0px));
+  padding-bottom: max(16px, var(--sab, 0px), env(safe-area-inset-bottom, 0px));
+}
+/* iOS: výška podle viditelné plochy, ne podle okna se schovanou lištou. */
+@supports (height: 100dvh) {
+  .dbg-modal,
+  .webcam-modal-backdrop {
+    bottom: auto;
+    height: 100dvh;
+  }
 }
 .dbg-backdrop {
   position: absolute;
@@ -8402,19 +8387,28 @@ html.radar-open body {
   position: relative;
   width: 100%;
   max-width: 720px;
-  max-height: 90vh;
+  /* Vůči .dbg-modal, ne vh – jinak panel na iPhonu přeteče nahoru z obrazovky
+     a křížek je nedosažitelný. */
+  max-height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
   background: rgba(var(--panel-rgb), 0.98);
   border: 1px solid rgba(var(--ov-rgb), 0.12);
   border-radius: 18px;
-  padding: 18px;
+  padding: 0 18px 18px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
+/* Hlavička s křížkem zůstává při scrollu na očích. */
 .dbg-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 14px;
+  margin: 0 -18px;
+  padding: 14px 18px;
+  background: rgb(var(--panel-rgb));
 }
 .dbg-head h2 {
   margin: 0;
@@ -9310,8 +9304,18 @@ html.radar-open body {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   border-bottom-color: color-mix(in srgb, var(--accent) 18%, transparent);
 }
-.climate-row.now {
-  box-shadow: inset 3px 0 0 rgba(255, 209, 102, 0.9);
+/* Proužek aktuálního měsíce na okraji karty – v řádku by ležel na textu. */
+.climate-frozen .climate-row.now {
+  position: relative;
+}
+.climate-frozen .climate-row.now::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--card-px));
+  width: 3px;
+  background: rgba(255, 209, 102, 0.9);
 }
 .climate-row.now:not(.active) .climate-name {
   color: var(--accent-warm);
@@ -9569,9 +9573,8 @@ html.radar-open body {
   width: auto;
   min-width: 0;
 }
-.climate-card.compare .climate-frozen .climate-row.now,
-.climate-scroll .climate-row.now {
-  box-shadow: none;
+.climate-card.compare .climate-frozen .climate-row.now::before {
+  content: none;
 }
 .climate-card.compare .climate-row.active {
   background: transparent;
@@ -9754,3 +9757,11 @@ html.radar-open body {
     padding-right: 10px;
   }
 }
+
+
+
+
+
+
+
+

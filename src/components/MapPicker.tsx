@@ -20,15 +20,18 @@ interface MapCenter {
 }
 
 const PREVIEW_ZOOM = 8;
-const WHEEL_PIXELS_PER_ZOOM_LEVEL = 300;
 
 interface PreviewProps extends MapCenter {
   locationKey: string;
-  wheelTarget: RefObject<HTMLDivElement>;
+  /** Špendlík kreslí rodič (vidět je i bez WebGL), mapa jím jen hýbe. */
+  pinRef: RefObject<HTMLElement>;
+  /** Klepnutí do mapy bez tažení. */
+  onOpen: () => void;
 }
 
 export interface MapPreviewHandle {
-  getZoom: () => number | undefined;
+  /** `moved` = uživatel náhled posunul mimo původní místo. */
+  getView: () => { center: MapCenter; zoom: number; moved: boolean } | null;
 }
 
 interface Props {
@@ -44,15 +47,14 @@ function createPickerMap(
   container: HTMLDivElement,
   center: MapCenter,
   zoom: number,
-  interactive: boolean
+  options: Partial<maplibregl.MapOptions>
 ) {
   const map = new maplibregl.Map({
     container,
     style: darkStyle,
     center: [center.lon, center.lat],
     zoom,
-    interactive,
-    attributionControl: interactive ? false : { compact: true },
+    ...options,
   });
   let removed = false;
   map.once("remove", () => {
@@ -69,14 +71,36 @@ function createPickerMap(
 }
 
 export const MapPreview = forwardRef(function MapPreview(
-  { lat, lon, locationKey, wheelTarget }: PreviewProps,
+  { lat, lon, locationKey, pinRef, onOpen }: PreviewProps,
   ref: ForwardedRef<MapPreviewHandle>
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [initial] = useState({ lat, lon });
 
-  useImperativeHandle(ref, () => ({ getZoom: () => mapRef.current?.getZoom() }), []);
+  const place = useRef({ lat, lon });
+  place.current = { lat, lon };
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      getView: () => {
+        const map = mapRef.current;
+        if (!map) return null;
+        const c = map.getCenter().wrap();
+        const p = map.project([place.current.lon, place.current.lat]);
+        const mid = map.project(map.getCenter());
+        return {
+          center: { lat: c.lat, lon: c.lng },
+          zoom: map.getZoom(),
+          moved: Math.hypot(p.x - mid.x, p.y - mid.y) > 1,
+        };
+      },
+    }),
+    []
+  );
 
   useLayoutEffect(() => {
     if (!containerRef.current) return;
@@ -86,43 +110,46 @@ export const MapPreview = forwardRef(function MapPreview(
         containerRef.current,
         initial,
         PREVIEW_ZOOM,
-        false
+        {
+          attributionControl: { compact: true },
+          // Zoom kolem středu, ať místo při přiblížení neuteče z náhledu.
+          scrollZoom: { around: "center" },
+          touchZoomRotate: { around: "center" },
+          doubleClickZoom: false,
+          dragRotate: false,
+          touchPitch: false,
+          keyboard: false,
+        }
       );
     } catch {
       // Pokud WebGL není dostupné, zůstane přístupné tlačítko náhledu.
       return;
     }
     mapRef.current = map;
+    map.touchZoomRotate.disableRotation();
+    // Klávesnice a čtečky používají tlačítko náhledu, ne plátno.
     map.getCanvas().setAttribute("aria-hidden", "true");
+    map.getCanvas().tabIndex = -1;
+    const pin = pinRef.current;
+    const placePin = () => {
+      if (!pin) return;
+      const p = map.project([place.current.lon, place.current.lat]);
+      pin.style.left = `${p.x}px`;
+      pin.style.top = `${p.y}px`;
+    };
+    map.on("move", placePin);
+    map.on("resize", placePin);
+    map.on("click", () => onOpenRef.current());
     return () => {
+      if (pin) pin.style.left = pin.style.top = "";
       mapRef.current = null;
       map.remove();
     };
-  }, [initial]);
+  }, [initial, pinRef]);
 
   useLayoutEffect(() => {
     mapRef.current?.jumpTo({ center: [lon, lat], zoom: PREVIEW_ZOOM });
   }, [lat, lon, locationKey]);
-
-  useEffect(() => {
-    const target = wheelTarget.current;
-    if (!target) return;
-
-    const zoomOnWheel = (event: WheelEvent) => {
-      const map = mapRef.current;
-      const mode = event.deltaMode;
-      let pixels = event.deltaY;
-      if (!map || pixels === 0) return;
-
-      event.preventDefault();
-      if (mode === WheelEvent.DOM_DELTA_LINE) pixels *= 40;
-      if (mode === WheelEvent.DOM_DELTA_PAGE) pixels *= target.clientHeight;
-      map.setZoom(map.getZoom() - pixels / WHEEL_PIXELS_PER_ZOOM_LEVEL);
-    };
-
-    target.addEventListener("wheel", zoomOnWheel, { passive: false });
-    return () => target.removeEventListener("wheel", zoomOnWheel);
-  }, [wheelTarget]);
 
   return <div className="locpick-preview-map" ref={containerRef} />;
 });
@@ -149,7 +176,7 @@ export default function MapPicker({
       containerRef.current,
       initial,
       initialZoom ?? PREVIEW_ZOOM,
-      true
+      { attributionControl: false }
     );
     mapRef.current = map;
     initialCenter.current = map.getCenter().wrap();
@@ -210,7 +237,9 @@ export default function MapPicker({
         </span>
       </div>
 
-      <div className="mappick-map" ref={containerRef}>
+      <div className="mappick-map">
+        {/* MapLibre si kontejner spravuje sám – pin proto leží vedle, ne uvnitř. */}
+        <div className="mappick-canvas" ref={containerRef} />
         <span className="mappick-crosshair" aria-hidden="true">
           <PinGlyph />
         </span>

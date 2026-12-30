@@ -792,6 +792,8 @@ export default function App() {
       ".mg-compare-legend-wrap",
       ".dd-daylight-plot",
       "input[type='range']",
+      // Modaly a mapa pro výběr místa mají vlastní gesta.
+      "[role='dialog']",
     ].join(",");
 
     const hideSwipe = () => {
@@ -1003,6 +1005,8 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+      // V modalu šipky patří jemu (např. posouvají mapu).
+      if (document.querySelector("[role='dialog'][aria-modal='true']")) return;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         changeDay(-1);
@@ -1826,6 +1830,7 @@ export default function App() {
                     model={model}
                     theme={resolvedTheme}
                     utcOffset={forecast.utcOffsetSeconds}
+                    onSelectDay={setSelectedDate}
                   />
                 ) : null,
                 wear:

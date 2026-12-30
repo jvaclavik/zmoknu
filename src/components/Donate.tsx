@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import posthog from "posthog-js";
+import { useBodyScrollLock } from "../lib/scrollLock";
 import { tr } from "../lib/i18n";
 
 const BTC_ADDRESS = "openclimbing@lnbits.cz";
@@ -34,6 +35,7 @@ export default function Donate() {
     }
   };
 
+  useBodyScrollLock(open);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {

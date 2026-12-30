@@ -56,6 +56,8 @@ interface Props {
   model?: string;
   theme?: "light" | "dark";
   utcOffset?: number;
+  /** Klik na název dne přepne vybraný den ve zbytku stránky. */
+  onSelectDay?: (date: string) => void;
   /** Vnořený graf v režimu více meteogramů najednou. */
   embed?: boolean;
   parts?:
@@ -66,8 +68,7 @@ interface Props {
     | "axis"
     | "legend"
     | "frame"
-    | "strip"
-    | "daylines";
+    | "strip";
   multiMode?: boolean;
   openTabs?: Tab[];
   onToggleTab?: (t: Tab) => void;
@@ -146,9 +147,19 @@ function isoAddDays(iso: string, delta: number): string {
 }
 
 const MG_DAYS_MIN = 1;
+// Kolik dní se vejde čitelně podle šířky okna. 16 = celý horizont předpovědi.
 const MG_DAYS_NARROW_MAX = 7;
-const MG_DAYS_WIDE_MAX = 10;
-const MG_DAYS_WIDE_MQ = "(min-width: 1024px)";
+const MG_DAYS_TIERS = [
+  { mq: "(min-width: 1700px)", max: 16 },
+  { mq: "(min-width: 1400px)", max: 13 },
+  { mq: "(min-width: 1024px)", max: 10 },
+];
+
+function mgMaxDaysForViewport(): number {
+  if (typeof window === "undefined") return MG_DAYS_NARROW_MAX;
+  const tier = MG_DAYS_TIERS.find((t) => window.matchMedia(t.mq).matches);
+  return tier?.max ?? MG_DAYS_NARROW_MAX;
+}
 
 function clampMgDays(n: number, max: number): number {
   const v = Number.isFinite(n) ? n : MG_DAYS_MIN;
@@ -162,7 +173,7 @@ const MG_PINCH_MIN_DIST = 24;
 function nextPinchDays(
   pinch: { startDist: number; startDays: number },
   dist: number,
-  maxDays: number,
+  maxDays: number
 ): { startDist: number; startDays: number } | null {
   if (!(pinch.startDist > MG_PINCH_MIN_DIST) || !(dist > 0)) return null;
   const steps = Math.log(dist / pinch.startDist) / Math.log(MG_PINCH_RATIO);
@@ -174,18 +185,14 @@ function nextPinchDays(
 }
 
 function useMgMaxDays(): number {
-  const [maxDays, setMaxDays] = useState(() =>
-    typeof window !== "undefined" && window.matchMedia(MG_DAYS_WIDE_MQ).matches
-      ? MG_DAYS_WIDE_MAX
-      : MG_DAYS_NARROW_MAX
-  );
+  const [maxDays, setMaxDays] = useState(mgMaxDaysForViewport);
   useEffect(() => {
-    const mq = window.matchMedia(MG_DAYS_WIDE_MQ);
-    const sync = () =>
-      setMaxDays(mq.matches ? MG_DAYS_WIDE_MAX : MG_DAYS_NARROW_MAX);
+    const queries = MG_DAYS_TIERS.map((t) => window.matchMedia(t.mq));
+    const sync = () => setMaxDays(mgMaxDaysForViewport());
     sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
+    queries.forEach((mq) => mq.addEventListener("change", sync));
+    return () =>
+      queries.forEach((mq) => mq.removeEventListener("change", sync));
   }, []);
   return maxDays;
 }
@@ -199,7 +206,8 @@ function meteogramWindowStart(
   nDays: number,
   hourly: HourlyPoint[]
 ): string {
-  const days = clampMgDays(nDays, MG_DAYS_WIDE_MAX);
+  // Volající už počet dní omezil podle šířky okna.
+  const days = nDays;
   const first = hourly[0]?.time.slice(0, 10);
   const last = hourly[hourly.length - 1]?.time.slice(0, 10);
 
@@ -308,27 +316,26 @@ const DEFAULT_PINNED: Record<Tab, boolean> = {
   outfit: false,
 };
 
-// Pevné okno od 00:00 vybraného dne. Graf se vejde na šířku, nescrolluje.
-const H = 264;
-// Nahoře necháme dva řádky: název dne + plovoucí popisek vybrané hodiny.
-const TOP_PAD = 48;
-// Samostatná osa dnů nad zásobníkem grafů. Dva řádky jako v horním okraji
-// jediného grafu (dny / „Teď"), ale bez prázdného místa, které v plném grafu
-// patří kresbě.
-const AXIS_H = 36;
-// „Teď" v jedné rovině s .mg-cursor-tip (top −6px / −5px v CSS), nad popisky dnů.
-const CURSOR_TIP_TOP_SINGLE = -6;
-const CURSOR_TIP_TOP_AXIS = -5;
-const AXIS_NOW_Y = CURSOR_TIP_TOP_AXIS;
-const AXIS_DAY_Y = 30;
-const SINGLE_DAY_LABEL_Y = 22;
-const DAY_PILL_H = 14;
-const DAY_PILL_Y_INSET = 10;
-const SINGLE_NOW_Y = CURSOR_TIP_TOP_SINGLE;
-
-function dayPillMidY(labelY: number): number {
-  return labelY - DAY_PILL_Y_INSET + DAY_PILL_H / 2;
+// Sudý/lichý kalendářní den. Datum je UTC půlnoc, ať barva sloupce při posunu okna zůstane.
+function dayColumnOdd(dateStr: string) {
+  const n = Math.floor(Date.parse(`${dateStr}T00:00:00Z`) / 86400000);
+  return Number.isFinite(n) && n % 2 !== 0;
 }
+
+// Pevné okno od 00:00 vybraného dne. Graf se vejde na šířku, nescrolluje.
+const H = 244;
+// Nahoře necháme řádek pro plovoucí popisek vybrané hodiny a „Teď".
+// Názvy dnů mají vlastní hlavičku (.mg-days) nad ikonami, do grafu nezasahují.
+const TOP_PAD = 28;
+// Řádek s popiskem hodiny a „Teď" (v zásobníku grafů samostatný, pod ikonami).
+const TIP_ROW_H = 22;
+// Výška tooltipu (padding + řádek + border) – čára kurzoru začíná až pod ním.
+const CURSOR_TIP_H = 19;
+const CURSOR_TIP_TOP = 2;
+const NOW_PILL_Y = 4;
+// Nejmenší vzdálenost středů „Teď" a popisku hodiny, aby se nepřekrývaly.
+const NOW_PILL_GAP = 37;
+
 // Horní pruh pro „visící" mini srážky (u ostatních veličin než srážky).
 const MINI_H = 46;
 // Spodní okraj křivky – bez rezervy na hodinové popisky.
@@ -361,8 +368,9 @@ function dayLong() {
   return getLang() === "en" ? DAY_LONG_EN : DAY_LONG_CS;
 }
 
-function estimateDayLabelWidth(text: string): number {
-  return text.length * 6 + 12;
+/** Odhad šířky názvu dne včetně volného místa po stranách. */
+function estimateDayLabelWidth(text: string, pad: number): number {
+  return text.length * 6.2 + pad;
 }
 
 // Popisek úrovně detailu při zoomu, se správným skloňováním (1 den / 2 dny / 5 dní).
@@ -611,6 +619,7 @@ export function MeteogramBody({
   model = "best_match",
   theme = "dark",
   utcOffset,
+  onSelectDay,
   embed = false,
   parts: partsProp,
   multiMode = false,
@@ -631,7 +640,7 @@ export function MeteogramBody({
   const parts = partsProp ?? (embed ? "plot" : "all");
   const needsPlotSeries = parts === "all" || parts === "plot";
   const needsChartFetch = needsPlotSeries;
-  const needsNowTick = parts === "all" || parts === "plot" || parts === "axis";
+  const needsNowTick = parts === "all" || parts === "plot" || parts === "head";
   const needsPlotUi = needsPlotSeries;
   const needsIconStrip = needsPlotUi || parts === "head";
   const [tab, setTab] = useStoredState<Tab>("zmoknu.mgTab", "temp");
@@ -866,16 +875,14 @@ export function MeteogramBody({
   const layoutCurveBottom = isCompactPlot ? layoutH - 4 : CURVE_BOTTOM;
   const layoutCurveTop = isPrecip ? layoutTopPad : layoutTopPad + layoutMiniH;
   const layoutPrecipBaseline = layoutH - 4;
-  // Svislé linky (půlnoc, „teď", kurzor) a denní pruhy vedeme v zásobníku
-  // grafů přes celou výšku dlaždice, ať na sebe grafy navazují bez mezer a
+  // Svislé linky („teď", kurzor) a denní pruhy vedeme v zásobníku grafů
+  // přes celou výšku dlaždice, ať na sebe grafy navazují bez mezer a
   // zvýrazněný den tvoří jeden nepřerušený sloupec.
   const layoutGridBottom = isCompactPlot ? layoutH : layoutH - 4;
-  const layoutShadeTop = isCompactPlot ? 0 : layoutTopPad - 10;
+  const layoutShadeTop = 0;
 
   const pph = points.length > 0 && width > 0 ? width / points.length : 0;
   const x = (i: number) => (i + 0.5) * pph;
-  // Půlnoc / hranice dne = levý okraj hodinového sloupce (0:00, 24:00).
-  const xBound = (i: number) => i * pph;
 
   // Krok ikon počasí (v hodinách) podle dostupného místa – při více dnech
   // (menší pph) se ikony ředí, ať se nepřekrývají. Na úzkém displeji jeden
@@ -1078,93 +1085,65 @@ export function MeteogramBody({
   );
 
   const activeKey = activeDate || todayStr;
-  const isActiveDayEdge = (i: number) => {
-    const d = points[i]?.time.slice(0, 10);
-    const prev = i > 0 ? points[i - 1].time.slice(0, 10) : null;
-    return d === activeKey || prev === activeKey;
-  };
 
-  // Popisek dne: „Dnes"/„Zítra"/„Včera", jinak den + datum (plný název, pokud se vejde).
-  const dayLabelFor = (
-    b: { date: Date; dateStr: string },
-    bandWidthPx?: number
-  ) => {
-    if (b.dateStr === todayStr) return tr("Dnes");
+  // Tvar názvů dnů podle místa: „Pátek, 1.1." → „Pá, 1.1." → „Pá". Volíme ho
+  // společně pro všechny dny, ať vedle sebe nestojí dlouhé a zkrácené názvy.
+  const dayLabelForms = (b: { date: Date }) => {
+    const datePart = `${b.date.getDate()}.${b.date.getMonth() + 1}.`;
+    const short = dayShort()[b.date.getDay()];
+    return [
+      { text: `${dayLong()[b.date.getDay()]}, ${datePart}`, pad: 24 },
+      { text: `${short}, ${datePart}`, pad: 12 },
+      { text: short, pad: 2 },
+    ];
+  };
+  const dayLabelFits = (f: { text: string; pad: number }, w: number) =>
+    estimateDayLabelWidth(f.text, f.pad) <= w;
+
+  const relativeDay = (dateStr: string) => {
     const diff = Math.round(
-      (Date.parse(b.dateStr) - Date.parse(todayStr)) / 86400000
+      (Date.parse(dateStr) - Date.parse(todayStr)) / 86400000
     );
+    if (diff === 0) return tr("Dnes");
     if (diff === 1) return tr("Zítra");
     if (diff === -1) return tr("Včera");
-    const datePart = `${b.date.getDate()}.${b.date.getMonth() + 1}.`;
-    const longLabel = `${dayLong()[b.date.getDay()]}, ${datePart}`;
-    if (
-      bandWidthPx != null &&
-      bandWidthPx >= estimateDayLabelWidth(longLabel)
-    ) {
-      return longLabel;
-    }
-    return `${dayShort()[b.date.getDay()]}, ${datePart}`;
+    return null;
+  };
+
+  const dayLabelFor = (
+    b: { date: Date; dateStr: string },
+    bandWidthPx: number,
+    level: number
+  ) => {
+    const relative = relativeDay(b.dateStr);
+    const forms = dayLabelForms(b);
+    const options = relative
+      ? [{ text: relative, pad: 6 }, forms[2]]
+      : forms.slice(level);
+    return options.find((f) => dayLabelFits(f, bandWidthPx))?.text ?? "";
   };
 
   const renderActiveDayOverlay = (
-    segment: "top" | "head" | "chrome" | "stack" | "full"
+    segment: "chrome" | "stack" | "full"
   ) => {
     const band = dayBands.find((b) => b.dateStr === activeKey);
     if (!band || !pph) return null;
     const left = band.startI * pph;
     const w = (band.endI + 1) * pph - left;
     if (w <= 0) return null;
+    const showTopEdge = segment === "chrome" || segment === "full";
     const showBottomEdge = segment === "stack" || segment === "full";
-    const iconStripH = showWindStrip
-      ? 26
-      : showOutfitStrip
-      ? 30
-      : iconsZigzag
-      ? 36
-      : 22;
-    const edgeTop =
-      segment === "full"
-        ? iconStripH + dayPillMidY(SINGLE_DAY_LABEL_Y)
-        : segment === "chrome"
-        ? dayPillMidY(AXIS_DAY_Y)
-        : undefined;
     return (
       <div
         className={`mg-active-day-col seg-${segment}`}
-        style={{
-          left,
-          width: w,
-          ...(edgeTop != null
-            ? { ["--mg-ad-edge-top" as string]: `${edgeTop}px` }
-            : null),
-        }}
+        style={{ left, width: w }}
         aria-hidden="true"
       >
         <span className="mg-ad-edge mg-ad-edge-l" />
         <span className="mg-ad-edge mg-ad-edge-r" />
+        {showTopEdge && <span className="mg-ad-edge mg-ad-edge-t" />}
         {showBottomEdge && <span className="mg-ad-edge mg-ad-edge-b" />}
       </div>
-    );
-  };
-
-  const renderActiveDayTopBracket = (
-    bandLeft: number,
-    bandRight: number,
-    cx: number,
-    labelY: number,
-    pillW: number
-  ) => {
-    const pillY = labelY - DAY_PILL_Y_INSET;
-    const midY = pillY + DAY_PILL_H / 2;
-    const pillLeft = cx - pillW / 2;
-    const pillRight = cx + pillW / 2;
-    const leftD = `M ${bandLeft} ${midY} H ${pillLeft}`;
-    const rightD = `M ${pillRight} ${midY} H ${bandRight}`;
-    return (
-      <g className="mg-day-bracket" aria-hidden="true">
-        <path d={leftD} />
-        <path d={rightD} />
-      </g>
     );
   };
 
@@ -1193,57 +1172,9 @@ export function MeteogramBody({
     );
   };
 
-  const renderDayBoundaries = () => {
-    if (!pph) return null;
-    return (
-      <div className="mg-day-dividers" aria-hidden="true">
-        {points.map((p, i) => {
-          const h = locDate(p.time).getHours();
-          if (h !== 0 || isActiveDayEdge(i) || xBound(i) <= 0) return null;
-          return (
-            <span
-              key={`day-div-${i}`}
-              className="mg-day-divider"
-              style={{ left: xBound(i) }}
-            />
-          );
-        })}
-      </div>
-    );
-  };
-
-  const renderPlotHairs = () => {
+  const renderPlotHairsSvg = (height = layoutH, y1 = 0) => {
     if (!pph) return null;
     const cursorX = x(ci);
-    const hideNowHair = nowX >= 0 && Math.abs(nowX - cursorX) < 3;
-    return (
-      <>
-        {nowX >= 0 && !hideNowHair && (
-          <span
-            className="mg-plot-hair now"
-            style={{
-              left: nowX,
-              ["--now" as string]:
-                theme === "light"
-                  ? "rgba(196,124,0,0.95)"
-                  : "rgba(255,209,102,0.9)",
-            }}
-            aria-hidden="true"
-          />
-        )}
-        <span
-          className="mg-plot-hair"
-          style={{ left: cursorX }}
-          aria-hidden="true"
-        />
-      </>
-    );
-  };
-
-  const renderPlotHairsSvg = (height = layoutH) => {
-    if (!pph) return null;
-    const cursorX = x(ci);
-    const hideNowHair = nowX >= 0 && Math.abs(nowX - cursorX) < 3;
     const nowColor =
       theme === "light" ? "rgba(196,124,0,0.95)" : "rgba(255,209,102,0.9)";
     return (
@@ -1252,55 +1183,108 @@ export function MeteogramBody({
         style={{ ["--now" as string]: nowColor }}
         aria-hidden="true"
       >
-        {nowX >= 0 && !hideNowHair && (
+        <line
+          x1={cursorX}
+          y1={y1}
+          x2={cursorX}
+          y2={height}
+          className="mg-hair-line"
+        />
+        {nowX >= 0 && (
           <line
             x1={nowX}
-            y1={0}
+            y1={y1}
             x2={nowX}
             y2={height}
             className="mg-hair-line now"
           />
         )}
-        <line
-          x1={cursorX}
-          y1={0}
-          x2={cursorX}
-          y2={height}
-          className="mg-hair-line"
-        />
       </g>
     );
   };
 
-  const renderDayLabelsOverlay = () => {
-    if (isCompactPlot || !pph) return null;
-    return dayBands.map((b, bi) => {
-      const left = b.startI * pph;
-      const right = (b.endI + 1) * pph;
-      const isToday = b.dateStr === todayStr;
-      const isActive = b.dateStr === activeKey;
-      const label = dayLabelFor(b, right - left);
-      const cx = (left + right) / 2;
-      return (
-        <g key={`dl-${bi}`}>
-          {renderDayPillLabel(
-            cx,
-            SINGLE_DAY_LABEL_Y,
-            label,
-            isToday,
-            isActive,
-            isActive ? left : undefined,
-            isActive ? right : undefined
-          )}
-        </g>
+  // Hlavička dnů: buňka přes celou šířku dne, rám vybraného dne z ní
+  // pokračuje dolů přes ikony i graf (renderActiveDayOverlay).
+  const renderDayHeader = () => {
+    if (!pph) return null;
+    // Neúplný den na konci dat o tvaru nerozhoduje, proto celých 24 hodin.
+    const fits = (level: number) =>
+      dayBands.every(
+        (b) =>
+          relativeDay(b.dateStr) != null ||
+          dayLabelFits(dayLabelForms(b)[level], 24 * pph)
       );
-    });
+    const level = fits(0) ? 0 : fits(1) ? 1 : 2;
+    return (
+      <div className="mg-days">
+        {dayBands.map((b) => {
+          const left = b.startI * pph;
+          const w = (b.endI + 1) * pph - left;
+          const isActive = b.dateStr === activeKey;
+          return (
+            <button
+              key={b.dateStr}
+              type="button"
+              className={`mg-day${dayColumnOdd(b.dateStr) ? " odd" : ""}${
+                isActive ? " selected" : ""
+              }`}
+              style={{ left, width: w }}
+              disabled={!onSelectDay}
+              aria-pressed={isActive}
+              aria-label={`${dayLong()[b.date.getDay()]} ${b.date.getDate()}.${
+                b.date.getMonth() + 1
+              }.`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onSelectDay?.(b.dateStr)}
+            >
+              {dayLabelFor(b, w, level)}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
+  // Značka „Teď" je vidět pořád. Když by ji překryl popisek vybrané hodiny,
+  // uhne těsně vedle něj (na svou stranu, u kraje grafu na opačnou).
+  const renderNowPill = () => {
+    if (!pph || nowX < 0) return null;
+    const min = 17;
+    const max = width - 17;
+    const cursorX = x(ci);
+    let pillX = Math.max(min, Math.min(max, nowX));
+    if (Math.abs(pillX - cursorX) < NOW_PILL_GAP) {
+      const side = nowX < cursorX ? -1 : 1;
+      pillX = cursorX + side * NOW_PILL_GAP;
+      if (pillX < min || pillX > max) pillX = cursorX - side * NOW_PILL_GAP;
+    }
+    return (
+      <g transform={`translate(${pillX}, ${NOW_PILL_Y})`}>
+        <rect
+          x={-16}
+          y={0}
+          width={32}
+          height={14}
+          rx="7"
+          fill={theme === "light" ? "#b9750a" : "rgba(255,209,102,0.92)"}
+        />
+        <text
+          x={0}
+          y={7}
+          className="mg-nowlabel"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={theme === "light" ? "#fff" : undefined}
+        >
+          {tr("Teď")}
+        </text>
+      </g>
+    );
   };
 
   const renderPlotValueLabels = () => {
     if (!pph) return null;
-    const hasNowPill =
-      !isCompactPlot && nowX >= 0 && Math.abs(nowX - x(ci)) > 44;
+    const nowPill = isCompactPlot ? null : renderNowPill();
     const hasCursorDot =
       !isCloud && !isPrecip && Number.isFinite(series.primary[ci]);
     const valueLabels = isCloud ? null : isPrecip ? (
@@ -1368,7 +1352,7 @@ export function MeteogramBody({
         })}
       </>
     );
-    if (!valueLabels && !hasNowPill && !hasCursorDot) return null;
+    if (!valueLabels && !nowPill && !hasCursorDot) return null;
     return (
       <svg
         width={width || 1}
@@ -1395,33 +1379,7 @@ export function MeteogramBody({
             strokeWidth="2"
           />
         )}
-        {hasNowPill && (
-          <g
-            transform={`translate(${Math.max(
-              17,
-              Math.min(width - 17, nowX)
-            )}, ${SINGLE_NOW_Y})`}
-          >
-            <rect
-              x={-16}
-              y={0}
-              width={32}
-              height={14}
-              rx="7"
-              fill={theme === "light" ? "#b9750a" : "rgba(255,209,102,0.92)"}
-            />
-            <text
-              x={0}
-              y={7}
-              className="mg-nowlabel"
-              textAnchor="middle"
-              dominantBaseline="central"
-              fill={theme === "light" ? "#fff" : undefined}
-            >
-              {tr("Teď")}
-            </text>
-          </g>
-        )}
+        {nowPill}
       </svg>
     );
   };
@@ -1430,49 +1388,8 @@ export function MeteogramBody({
     if (!pph) return null;
     return (
       <div className="mg-cursor-tip" style={{ left: x(ci) }} aria-hidden="true">
-        {cursorHourLabel(active.time, utcOffset)}
+        {cursorHourLabel(active.time)}
       </div>
-    );
-  };
-
-  const renderDayPillLabel = (
-    cx: number,
-    y: number,
-    label: string,
-    isToday: boolean,
-    isActive: boolean,
-    bandLeft?: number,
-    bandRight?: number
-  ) => {
-    const pillW = Math.max(28, estimateDayLabelWidth(label));
-    const pillY = y - DAY_PILL_Y_INSET;
-    const textY = pillY + DAY_PILL_H / 2;
-    return (
-      <g>
-        {isActive &&
-          bandLeft != null &&
-          bandRight != null &&
-          renderActiveDayTopBracket(bandLeft, bandRight, cx, y, pillW)}
-        <rect
-          className={`mg-day-pill${isActive ? "" : " inactive"}`}
-          x={cx - pillW / 2}
-          y={pillY}
-          width={pillW}
-          height={DAY_PILL_H}
-          rx={DAY_PILL_H / 2}
-        />
-        <text
-          x={cx}
-          y={textY}
-          className={`mg-daylabel${isActive ? " selected" : ""}${
-            isToday ? " today" : ""
-          }`}
-          textAnchor="middle"
-          dominantBaseline="central"
-        >
-          {label}
-        </text>
-      </g>
     );
   };
 
@@ -1612,6 +1529,20 @@ export function MeteogramBody({
               aria-hidden="true"
             />
           ))}
+        {dayBands.map((b, bi) => {
+          const left = b.startI * pph;
+          const width = (b.endI + 1) * pph - left;
+          return (
+            <span
+              key={`icol-${bi}`}
+              className={`mg-icons-shade daycol${
+                dayColumnOdd(b.dateStr) ? " odd" : ""
+              }`}
+              style={{ left, width }}
+              aria-hidden="true"
+            />
+          );
+        })}
       </>
     );
   };
@@ -2308,8 +2239,7 @@ export function MeteogramBody({
       parts === "chrome" ||
       parts === "legend" ||
       parts === "frame" ||
-      parts === "strip" ||
-      parts === "daylines"
+      parts === "strip"
     )
       return;
     const release = (e: PointerEvent) => {
@@ -2348,8 +2278,7 @@ export function MeteogramBody({
       parts === "chrome" ||
       parts === "legend" ||
       parts === "frame" ||
-      parts === "strip" ||
-      parts === "daylines"
+      parts === "strip"
     )
       return;
     const el = plotRef.current;
@@ -2385,8 +2314,7 @@ export function MeteogramBody({
       parts === "chrome" ||
       parts === "legend" ||
       parts === "frame" ||
-      parts === "strip" ||
-      parts === "daylines"
+      parts === "strip"
     )
       return;
     const el = plotRef.current;
@@ -2396,7 +2324,7 @@ export function MeteogramBody({
       if (touches.length < 2) return 0;
       return Math.hypot(
         touches[0].clientX - touches[1].clientX,
-        touches[0].clientY - touches[1].clientY,
+        touches[0].clientY - touches[1].clientY
       );
     };
 
@@ -3095,8 +3023,7 @@ export function MeteogramBody({
     parts !== "axis" &&
     parts !== "legend" &&
     parts !== "frame" &&
-    parts !== "strip" &&
-    parts !== "daylines" && (
+    parts !== "strip" && (
       <>
         {!hideLegend &&
           !multiMode &&
@@ -3252,7 +3179,7 @@ export function MeteogramBody({
               const next = nextPinchDays(
                 pinch.current,
                 ptDist(a, b),
-                maxDaysRef.current,
+                maxDaysRef.current
               );
               if (next) {
                 pinch.current = next;
@@ -3348,11 +3275,11 @@ export function MeteogramBody({
             </div>
           )}
           {!multiMode && renderActiveDayOverlay("full")}
+          {!multiMode && renderDayHeader()}
           {iconStrip}
           {!multiMode && windStrip}
           {!multiMode && outfitStrip}
           {renderStormOverlays()}
-          {!multiMode && renderDayBoundaries()}
 
           <div className="mg-plot-chart">
             <svg width={width || 1} height={layoutH} className="mg-svg">
@@ -3484,30 +3411,23 @@ export function MeteogramBody({
                   />
                 ))}
 
-              {/* denní pruhy + oddělovače – popisky jen mimo kompaktní multi grafy */}
-              {!isCompactPlot &&
-                pph > 0 &&
+              {/* Sudý/lichý den – celá výška grafu, ať sloupce nahradí dělící čáru. */}
+              {pph > 0 &&
                 dayBands.map((b, bi) => {
                   const left = b.startI * pph;
                   const right = (b.endI + 1) * pph;
-                  const isPast = b.dateStr < todayStr;
-                  const fill = isPast
-                    ? theme === "light"
-                      ? "rgba(20,30,55,0.07)"
-                      : "rgba(0,0,0,0.22)"
-                    : "transparent";
-                  const bandTop = layoutTopPad - 10;
-                  const bandBottom = layoutH;
+                  const bottom = isCompactPlot ? layoutGridBottom : layoutH;
                   return (
-                    <g key={`band-${bi}`}>
-                      <rect
-                        x={left}
-                        y={bandTop}
-                        width={right - left}
-                        height={bandBottom - bandTop}
-                        fill={fill}
-                      />
-                    </g>
+                    <rect
+                      key={`band-${bi}`}
+                      className={`mg-daycol${
+                        dayColumnOdd(b.dateStr) ? " odd" : ""
+                      }`}
+                      x={left}
+                      y={0}
+                      width={Math.max(0, right - left)}
+                      height={bottom}
+                    />
                   );
                 })}
 
@@ -3578,32 +3498,6 @@ export function MeteogramBody({
                     </text>
                   ));
                 })()}
-
-              {isCompactPlot &&
-                pph > 0 &&
-                dayBands.map((b, bi) => {
-                  const left = b.startI * pph;
-                  const right = (b.endI + 1) * pph;
-                  const isPast = b.dateStr < todayStr;
-                  const fill = isPast
-                    ? theme === "light"
-                      ? "rgba(20,30,55,0.07)"
-                      : "rgba(0,0,0,0.22)"
-                    : "transparent";
-                  const bandTop = 0;
-                  const bandBottom = layoutGridBottom;
-                  return (
-                    <g key={`band-bg-${bi}`}>
-                      <rect
-                        x={left}
-                        y={bandTop}
-                        width={right - left}
-                        height={bandBottom - bandTop}
-                        fill={fill}
-                      />
-                    </g>
-                  );
-                })}
 
               {isCloud ? (
                 <>
@@ -3974,11 +3868,11 @@ export function MeteogramBody({
                 )
               )}
 
-              {/* Rám a popisek vybraného dne – při zapnuté ploše alternativní
-              předpovědi ho kreslíme až tady (nad plochou), aby ji zvýraznění
-              nikdy nepřekryla. */}
-              {renderPlotHairsSvg()}
-              {renderDayLabelsOverlay()}
+              {/* Kurzor a „Teď" až nad plochou alternativních předpovědí. */}
+              {renderPlotHairsSvg(
+                layoutH,
+                isCompactPlot ? 0 : CURSOR_TIP_TOP + CURSOR_TIP_H
+              )}
             </svg>
             {renderPlotValueLabels()}
             {!multiMode && renderCursorTip()}
@@ -4047,7 +3941,19 @@ export function MeteogramBody({
       <div className="mg-plot-head">
         {iconStrip}
         {renderStormOverlays()}
-        {renderPlotHairs()}
+        <div className="mg-tip-row" style={{ height: TIP_ROW_H }}>
+          {renderIconStripShades()}
+          <svg
+            width={width || 1}
+            height={TIP_ROW_H}
+            className="mg-svg"
+            aria-hidden="true"
+          >
+            {renderPlotHairsSvg(TIP_ROW_H, CURSOR_TIP_TOP + CURSOR_TIP_H)}
+            {renderNowPill()}
+          </svg>
+          {renderCursorTip()}
+        </div>
       </div>
     );
   }
@@ -4062,81 +3968,8 @@ export function MeteogramBody({
     return renderActiveDayOverlay("stack");
   }
 
-  if (parts === "daylines") {
-    if (!multiMode || !points.length || !pph) return null;
-    return renderDayBoundaries();
-  }
-
   if (parts === "axis") {
-    if (!points.length || !pph) return null;
-    // Názvy dnů u spodku osy; „Teď" a kurzor o řádek výš, ať nepřekrývají Dnes/Zítra.
-    const dayY = AXIS_DAY_Y;
-    const nowY = AXIS_NOW_Y;
-    // Značka „Teď" má vlastní řádek, tooltip kurzoru sedí vlevo nahoře nad čárou.
-    const nowPillX =
-      nowX >= 0 ? Math.max(17, Math.min(width - 17, nowX)) : null;
-    return (
-      <div className="mg-plot-axis">
-        <svg
-          width={width || 1}
-          height={AXIS_H}
-          overflow="visible"
-          className="mg-svg mg-svg-axis"
-        >
-          {renderPlotHairsSvg(AXIS_H)}
-          {dayBands.map((b, bi) => {
-            const left = b.startI * pph;
-            const right = (b.endI + 1) * pph;
-            const isToday = b.dateStr === todayStr;
-            const isActive = b.dateStr === activeKey;
-            const label = dayLabelFor(b, right - left);
-            const cx = (left + right) / 2;
-            return (
-              <g key={`ax-${bi}`}>
-                {renderDayPillLabel(
-                  cx,
-                  dayY,
-                  label,
-                  isToday,
-                  isActive,
-                  isActive ? left : undefined,
-                  isActive ? right : undefined
-                )}
-              </g>
-            );
-          })}
-          {nowX >= 0 && (
-            <>
-              {nowPillX != null && Math.abs(nowX - x(ci)) > 44 && (
-                <g transform={`translate(${nowPillX}, ${nowY})`}>
-                  <rect
-                    x={-16}
-                    y={0}
-                    width={32}
-                    height={14}
-                    rx="7"
-                    fill={
-                      theme === "light" ? "#b9750a" : "rgba(255,209,102,0.92)"
-                    }
-                  />
-                  <text
-                    x={0}
-                    y={7}
-                    className="mg-nowlabel"
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fill={theme === "light" ? "#fff" : undefined}
-                  >
-                    {tr("Teď")}
-                  </text>
-                </g>
-              )}
-            </>
-          )}
-        </svg>
-        {renderCursorTip()}
-      </div>
-    );
+    return points.length ? renderDayHeader() : null;
   }
 
   if (parts === "plot") {
@@ -4374,16 +4207,6 @@ function MeteogramMulti(props: Props) {
               ))}
             </div>
           </div>
-        )}
-        {plotWidth > 0 && (
-          <MeteogramBody
-            {...props}
-            parts="daylines"
-            multiMode
-            plotWidth={plotWidth}
-            cursor={cursor}
-            onCursorChange={setCursor}
-          />
         )}
       </div>
     </section>

@@ -128,6 +128,7 @@ export default function SearchBar({
   const previewRef = useRef<HTMLDivElement>(null);
   const previewMapRef = useRef<MapPreviewHandle>(null);
   const previewButtonRef = useRef<HTMLButtonElement>(null);
+  const previewPinRef = useRef<HTMLSpanElement>(null);
   const mapButtonRef = useRef<HTMLButtonElement>(null);
   const previewTimer = useRef<number>();
   const restoreMapFocus = useRef<"preview" | "toolbar" | null>(null);
@@ -379,15 +380,22 @@ export default function SearchBar({
       setPreview((previous) => (previous?.pinned ? previous : null));
     }
     restoreMapFocus.current = item ? "preview" : "toolbar";
+    const view =
+      item && item.key === previewItem?.key
+        ? previewMapRef.current?.getView()
+        : null;
+    // Posunutý náhled už neukazuje na původní místo – velká mapa naváže tam,
+    // kde uživatel skončil, a potvrzení vezme souřadnice.
+    if (view?.moved) {
+      setMapTarget({ initial: view.center, initialZoom: view.zoom });
+      return;
+    }
     setMapTarget({
       initial: {
         lat: item?.location.latitude ?? current?.latitude ?? 49.82,
         lon: item?.location.longitude ?? current?.longitude ?? 15.47,
       },
-      initialZoom:
-        item && item.key === previewItem?.key
-          ? previewMapRef.current?.getZoom()
-          : undefined,
+      initialZoom: view?.zoom,
       source: item && { key: item.key, location: item.location },
     });
   }
@@ -410,7 +418,8 @@ export default function SearchBar({
   function previewRow(key: string): React.HTMLAttributes<HTMLElement> {
     return {
       onPointerEnter: (e) => {
-        if (e.pointerType !== "touch") showPreview(key, true);
+        // Se stisknutým tlačítkem uživatel právě táhne mapu náhledu.
+        if (e.pointerType !== "touch" && !e.buttons) showPreview(key, true);
       },
       onPointerLeave: (e) => {
         if (
@@ -891,6 +900,7 @@ export default function SearchBar({
           onPointerLeave={(e) => {
             if (
               e.pointerType !== "touch" &&
+              !e.buttons &&
               !e.currentTarget.querySelector(":focus-visible")
             ) {
               hidePreview();
@@ -912,7 +922,11 @@ export default function SearchBar({
                 })}
                 onClick={() => openMap(previewItem)}
               >
-                <span className="mappick-crosshair" aria-hidden="true">
+                <span
+                  className="mappick-crosshair"
+                  ref={previewPinRef}
+                  aria-hidden="true"
+                >
                   <PinGlyph active />
                 </span>
               </button>
@@ -923,7 +937,8 @@ export default function SearchBar({
                     locationKey={previewItem.key}
                     lat={previewItem.location.latitude}
                     lon={previewItem.location.longitude}
-                    wheelTarget={previewRef}
+                    pinRef={previewPinRef}
+                    onOpen={() => openMap(previewItem)}
                   />
                 </Suspense>
               )}
