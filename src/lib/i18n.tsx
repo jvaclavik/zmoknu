@@ -161,10 +161,10 @@ const EN: Record<string, string> = {
   oblečení: "outfit",
   Krém: "Sunscreen",
   "Nastavení meteogramu": "Meteogram settings",
-  "Přetáhni pořadí. Špendlík připne hodnotu nad graf.":
-    "Drag to reorder. The pin keeps a value above the chart.",
-  "Přetáhni pořadí. Klikni na dlaždici pro přidání nebo odebrání grafu.":
-    "Drag to reorder. Click a tile to add or remove a chart.",
+  "Graf zůstane zobrazený nastálo, hodnota se ukáže nad grafy. Klepnutím na hodnotu nebo název uvidíš jen její graf, dalším klepnutím se vrátíš zpět.":
+    "A chart stays visible permanently, a value shows above the charts. Tap a value or a name to see only its chart, tap again to go back.",
+  Graf: "Chart",
+  Hodnota: "Value",
   "Počet dní": "Number of days",
   "Počet zobrazených dní": "Number of displayed days",
   "Rozlišit den a noc": "Show day and night",
@@ -190,13 +190,6 @@ const EN: Record<string, string> = {
   Odchylka: "Anomaly",
   "Průměr předpovědi pro tento den.": "Forecast average for this day.",
   "Odchylka od historického normálu.": "Anomaly from the historical normal.",
-  "Připnuté hodnoty se zobrazují nad grafem. Klikni na řádek pro zobrazení v grafu.":
-    "Pinned values show above the chart. Click a row to display it in the chart.",
-  "Více meteogramů současně": "Multiple charts at once",
-  "Klikni na řádek nebo dlaždici pro přidání/odebrání grafu. Poslední graf nejde vypnout.":
-    "Click a row or tile to add or remove a chart. You can't turn off the last one.",
-  Odepnout: "Unpin",
-  "Připnout nad graf": "Pin above chart",
   "Porovnat modely (multimód)": "Compare models (multi)",
   Vše: "All",
   Zrušit: "Clear",

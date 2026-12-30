@@ -70,11 +70,12 @@ interface Props {
     | "frame"
     | "strip";
   multiMode?: boolean;
+  /** Právě zobrazené grafy (pevné, nebo jeden dočasný). */
   openTabs?: Tab[];
-  onToggleTab?: (t: Tab) => void;
-  /** Který graf je v multi režimu zvýrazněný (klik na stat kartu). */
-  focusTab?: Tab | null;
-  onFocusTab?: (t: Tab) => void;
+  /** Veličina, která je dočasně vidět sama – její hodnotu ukážeme vždycky. */
+  soloTab?: Tab | null;
+  /** Klik na hodnotu nad grafem nebo na název v nastavení. */
+  onStat?: (t: Tab) => void;
   hideLegend?: boolean;
   hideIcons?: boolean;
   fixedTab?: Tab;
@@ -611,6 +612,60 @@ function ModelLegendValue({
   );
 }
 
+/** Starší nastavení (jeden graf / „Více meteogramů současně") převedeme. */
+function legacyLayout(): { fixed: Tab[]; stats: Record<Tab, boolean> } {
+  const read = (key: string): unknown => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "null");
+    } catch {
+      return null;
+    }
+  };
+  const tab = read("zmoknu.mgTab") as Tab;
+  const single = ALL_TABS.includes(tab) ? tab : "temp";
+  const open = read("zmoknu.mgOpenTabs");
+  const openTabs = Array.isArray(open)
+    ? ALL_TABS.filter((t) => open.includes(t))
+    : [];
+  const multi = read("zmoknu.mgMultiCharts") === true && openTabs.length > 0;
+  const fixed = multi ? openTabs : [single];
+  const stats = {
+    ...DEFAULT_PINNED,
+    ...((read("zmoknu.mgPinned2") as Record<Tab, boolean> | null) ?? {}),
+  };
+  for (const t of fixed) stats[t] = true;
+  return { fixed, stats };
+}
+const LEGACY_LAYOUT = legacyLayout();
+
+/** Které grafy jsou vidět nastálo a které hodnoty se ukazují nad nimi. */
+function useMeteogramLayout() {
+  const [tabOrderRaw, setTabOrder] = useStoredState<Tab[]>(
+    "zmoknu.mgTabOrder",
+    ALL_TABS
+  );
+  const [fixedRaw, setFixed] = useStoredState<Tab[]>(
+    "zmoknu.mgFixed",
+    LEGACY_LAYOUT.fixed
+  );
+  const [stats, setStats] = useStoredState<Record<Tab, boolean>>(
+    "zmoknu.mgStats",
+    LEGACY_LAYOUT.stats
+  );
+  const tabOrder = useMemo(() => normalizeTabOrder(tabOrderRaw), [tabOrderRaw]);
+  const fixed = useMemo(() => {
+    const list = tabOrder.filter((t) => fixedRaw.includes(t));
+    return list.length ? list : (["temp"] as Tab[]);
+  }, [tabOrder, fixedRaw]);
+  // Aspoň jeden graf zůstává vždycky.
+  const toggleFixed = (t: Tab) => {
+    if (!fixed.includes(t)) setFixed([...fixed, t]);
+    else if (fixed.length > 1) setFixed(fixed.filter((x) => x !== t));
+  };
+  const toggleStat = (t: Tab) => setStats({ ...stats, [t]: !stats[t] });
+  return { tabOrder, setTabOrder, fixed, toggleFixed, stats, toggleStat };
+}
+
 export function MeteogramBody({
   hourly,
   activeDate,
@@ -624,9 +679,8 @@ export function MeteogramBody({
   parts: partsProp,
   multiMode = false,
   openTabs,
-  onToggleTab,
-  focusTab,
-  onFocusTab,
+  soloTab,
+  onStat,
   fixedTab,
   hideLegend = false,
   hideIcons = false,
@@ -643,17 +697,10 @@ export function MeteogramBody({
   const needsNowTick = parts === "all" || parts === "plot" || parts === "head";
   const needsPlotUi = needsPlotSeries;
   const needsIconStrip = needsPlotUi || parts === "head";
-  const [tab, setTab] = useStoredState<Tab>("zmoknu.mgTab", "temp");
-  const [multiCharts, setMultiCharts] = useStoredState(
-    "zmoknu.mgMultiCharts",
-    false
-  );
-  const [openTabsStored, setOpenTabsStored] = useStoredState<Tab[]>(
-    "zmoknu.mgOpenTabs",
-    ["temp"]
-  );
-  const effectiveOpenTabs = openTabs ?? openTabsStored;
-  const chartTab = fixedTab ?? tab;
+  const { tabOrder, setTabOrder, fixed, toggleFixed, stats, toggleStat } =
+    useMeteogramLayout();
+  const chartTab = fixedTab ?? openTabs?.[0] ?? fixed[0];
+  const shownTabs = openTabs ?? [chartTab];
   const [compareModels, setCompareModels] = useStoredState<string[]>(
     "zmoknu.mgCompare",
     []
@@ -664,15 +711,6 @@ export function MeteogramBody({
     true
   );
   const [spreadSeries, setSpreadSeries] = useState<ModelSeries[]>([]);
-  const [pinned, setPinned] = useStoredState<Record<Tab, boolean>>(
-    "zmoknu.mgPinned2",
-    DEFAULT_PINNED
-  );
-  const [tabOrderRaw, setTabOrder] = useStoredState<Tab[]>(
-    "zmoknu.mgTabOrder",
-    ALL_TABS
-  );
-  const tabOrder = useMemo(() => normalizeTabOrder(tabOrderRaw), [tabOrderRaw]);
   const tabOrderRef = useRef(tabOrder);
   tabOrderRef.current = tabOrder;
   // Stejný klíč jako karta „Co si vzít na sebe" – výběr aktivity je společný.
@@ -719,20 +757,6 @@ export function MeteogramBody({
   const plotRef = useRef<HTMLDivElement>(null);
   const [widthLocal, setWidthLocal] = useState(0);
   const width = plotWidthProp ?? widthLocal;
-
-  const togglePin = (t: Tab) => {
-    const next = !pinned[t];
-    setPinned({ ...pinned, [t]: next });
-    if (!next && (multiMode || multiCharts)) {
-      setOpenTabsStored((cur) => {
-        const filtered = cur.filter((x) => x !== t);
-        if (filtered.length) return filtered;
-        const fallback = tabOrder.filter((x) => x !== t && pinned[x]);
-        if (fallback.length) return [fallback[0]];
-        return tab === t ? ["temp"] : [tab];
-      });
-    }
-  };
 
   const startTabDrag = (e: React.PointerEvent, id: Tab) => {
     e.preventDefault();
@@ -790,7 +814,11 @@ export function MeteogramBody({
       if (menuLeft < margin) {
         right = window.innerWidth - menuW - margin;
       }
-      const below = window.innerHeight - r.bottom - margin - gap;
+      // Dolní lišta leží nad nabídkou, konec seznamu by pod ní byl nedostupný.
+      const floor =
+        document.querySelector(".app-tabs")?.getBoundingClientRect().top ??
+        window.innerHeight;
+      const below = floor - r.bottom - margin - gap;
       const above = r.top - margin - gap;
       if (below >= above) {
         const maxH = Math.min(Math.max(below, 120), 560);
@@ -868,8 +896,10 @@ export function MeteogramBody({
 
   const isCloud = chartTab === "cloud";
   const isPrecip = chartTab === "precip";
+  const onlyCloud = shownTabs.every((t) => t === "cloud");
   const isCompactPlot = multiMode && parts === "plot";
-  const layoutH = isCompactPlot ? 176 : H;
+  // Jediný graf v zásobníku (dočasně zobrazený) dostane plnou výšku.
+  const layoutH = isCompactPlot && shownTabs.length > 1 ? 176 : H;
   const layoutTopPad = isCompactPlot ? 8 : TOP_PAD;
   const layoutMiniH = isCompactPlot ? 26 : MINI_H;
   const layoutCurveBottom = isCompactPlot ? layoutH - 4 : CURVE_BOTTOM;
@@ -967,11 +997,15 @@ export function MeteogramBody({
   }, [needsChartFetch, spreadEnabled, lat, lon, omVar]);
 
   // Historický normál (NASA POWER, 2010–2024) – stáhne se jednou pro lokalitu.
+  // Hlavička ho sleduje taky, ať nabídka ukáže načítání a případnou chybu.
+  const needsNormals =
+    showNormal &&
+    (parts === "chrome"
+      ? shownTabs.includes("temp")
+      : needsChartFetch && chartTab === "temp");
   useEffect(() => {
     if (
-      !needsChartFetch ||
-      !showNormal ||
-      chartTab !== "temp" ||
+      !needsNormals ||
       lat == null ||
       lon == null
     ) {
@@ -997,7 +1031,7 @@ export function MeteogramBody({
     return () => {
       cancelled = true;
     };
-  }, [needsChartFetch, showNormal, chartTab, lat, lon]);
+  }, [needsNormals, lat, lon]);
 
   const toggleCompare = (id: string) =>
     setCompareModels(
@@ -2541,7 +2575,11 @@ export function MeteogramBody({
       </>
     ) : null;
 
-  const chromeContent = (parts === "all" || parts === "chrome") && (
+  const typeInfo = showTypeInfo && (
+    <p className="mg-typeinfo">{tr(TAB_INFO[chartTab])}</p>
+  );
+
+  const chromeContent = parts === "chrome" && (
     <>
       <div className="mg-head">
         <div className="mg-head-title">
@@ -2629,27 +2667,7 @@ export function MeteogramBody({
                       />
                       <span>{tr("Vysvětlivky u typů")}</span>
                     </label>
-                    <label className="mg-view-toggle">
-                      <input
-                        type="checkbox"
-                        checked={multiCharts}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setOpenTabsStored((cur) => {
-                              const valid = cur.filter((t) =>
-                                ALL_TABS.includes(t)
-                              );
-                              return valid.length ? valid : [tab];
-                            });
-                            setMultiCharts(true);
-                          } else {
-                            setMultiCharts(false);
-                          }
-                        }}
-                      />
-                      <span>{tr("Více meteogramů současně")}</span>
-                    </label>
-                    {tab === "uv" && (
+                    {shownTabs.includes("uv") && (
                       <label className="mg-view-toggle">
                         <input
                           type="checkbox"
@@ -2679,9 +2697,9 @@ export function MeteogramBody({
                         )}
                       />
                     </label>
-                    {(tab === "temp" ||
-                      tab === "feels" ||
-                      tab === "precip") && (
+                    {shownTabs.some(
+                      (t) => t === "temp" || t === "feels" || t === "precip"
+                    ) && (
                       <label className="mg-view-toggle">
                         <input
                           type="checkbox"
@@ -2689,13 +2707,6 @@ export function MeteogramBody({
                           onChange={(e) => setShowSpread(e.target.checked)}
                         />
                         <span>{tr("Alternativní předpovědi (modely)")}</span>
-                        {spreadEnabled && spreadSeries.length === 0 && (
-                          <span
-                            className="spinner mg-view-spinner"
-                            role="status"
-                            aria-label={tr("Načítám…")}
-                          />
-                        )}
                         <InfoHint
                           text={tr(
                             "Plocha ukazuje rozpětí světových modelů v danou hodinu. Úzká = shoda, široká = modely se rozcházejí a předpověď je méně jistá."
@@ -2704,9 +2715,7 @@ export function MeteogramBody({
                       </label>
                     )}
                   </div>
-                  {(multiMode
-                    ? openTabs?.includes("outfit")
-                    : tab === "outfit") && (
+                  {shownTabs.includes("outfit") && (
                     <div className="mg-view-activity">
                       <div className="mg-view-activity-head">
                         <span>{tr("Aktivita")}</span>
@@ -2745,94 +2754,79 @@ export function MeteogramBody({
                   )}
                   <div className="mg-view-section">
                     <div className="mg-view-hint">
-                      {multiMode || multiCharts
-                        ? tr(
-                            "Přetáhni pořadí. Klikni na dlaždici pro přidání nebo odebrání grafu."
-                          )
-                        : tr(
-                            "Přetáhni pořadí. Špendlík připne hodnotu nad graf."
-                          )}
+                      {tr(
+                        "Graf zůstane zobrazený nastálo, hodnota se ukáže nad grafy. Klepnutím na hodnotu nebo název uvidíš jen její graf, dalším klepnutím se vrátíš zpět."
+                      )}
+                    </div>
+                    <div className="mg-view-row mg-view-cols" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span>{tr("Graf")}</span>
+                      <span>{tr("Hodnota")}</span>
                     </div>
                     <div className="mg-view-tab-grid">
-                      {tabOrder.map((t) => (
-                        <div
-                          key={t}
-                          ref={(el) => {
-                            if (el) tabRowRefs.current.set(t, el);
-                            else tabRowRefs.current.delete(t);
-                          }}
-                          className={`mg-view-row${
-                            multiMode || multiCharts ? " no-pin" : ""
-                          } ${dragTab === t ? "dragging" : ""} ${
-                            (
-                              multiMode || multiCharts
-                                ? effectiveOpenTabs.includes(t)
-                                : tab === t
-                            )
-                              ? "active"
-                              : ""
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            className="mg-view-handle"
-                            onPointerDown={(e) => startTabDrag(e, t)}
-                            aria-label={tr("Přetáhnout")}
-                            title={tr("Přetáhnout")}
-                          >
-                            <GripGlyph />
-                          </button>
-                          <button
-                            type="button"
-                            className="mg-view-pick"
-                            onClick={() => {
-                              if (multiMode && onToggleTab) {
-                                onToggleTab(t);
-                              } else if (multiCharts) {
-                                setOpenTabsStored((cur) => {
-                                  const base = cur.filter((x) =>
-                                    ALL_TABS.includes(x)
-                                  );
-                                  const open = base.length ? base : [tab];
-                                  if (open.includes(t)) {
-                                    if (open.length === 1) return open;
-                                    return open.filter((x) => x !== t);
-                                  }
-                                  return [...open, t];
-                                });
-                              } else {
-                                setTab(t);
-                                setViewOpen(false);
-                              }
+                      {tabOrder.map((t) => {
+                        const isFixed = fixed.includes(t);
+                        const label = tr(TAB_LABEL[t]);
+                        return (
+                          <div
+                            key={t}
+                            ref={(el) => {
+                              if (el) tabRowRefs.current.set(t, el);
+                              else tabRowRefs.current.delete(t);
                             }}
+                            className={`mg-view-row${
+                              dragTab === t ? " dragging" : ""
+                            }${isFixed ? " active" : ""}`}
                           >
-                            <TabGlyph tab={t} />
-                            <span>{tr(TAB_LABEL[t])}</span>
-                          </button>
-                          {!multiMode && !multiCharts && (
                             <button
                               type="button"
-                              className={`mg-view-pin ${pinned[t] ? "on" : ""}`}
-                              onClick={() => togglePin(t)}
-                              aria-pressed={pinned[t]}
-                              title={
-                                pinned[t]
-                                  ? tr("Odepnout")
-                                  : tr("Připnout nad graf")
-                              }
+                              className="mg-view-handle"
+                              onPointerDown={(e) => startTabDrag(e, t)}
+                              aria-label={tr("Přetáhnout")}
+                              title={tr("Přetáhnout")}
                             >
-                              <PinGlyph filled={!!pinned[t]} />
+                              <GripGlyph />
                             </button>
-                          )}
-                        </div>
-                      ))}
+                            <button
+                              type="button"
+                              className="mg-view-pick"
+                              onClick={() => {
+                                onStat?.(t);
+                                setViewOpen(false);
+                              }}
+                              aria-pressed={soloTab === t}
+                            >
+                              <TabGlyph tab={t} />
+                              <span>{label}</span>
+                            </button>
+                            <label className="mg-view-check">
+                              <input
+                                type="checkbox"
+                                checked={isFixed}
+                                disabled={isFixed && fixed.length === 1}
+                                onChange={() => toggleFixed(t)}
+                                aria-label={`${label}: ${tr("Graf")}`}
+                              />
+                            </label>
+                            <label className="mg-view-check">
+                              <input
+                                type="checkbox"
+                                checked={!!stats[t]}
+                                onChange={() => toggleStat(t)}
+                                aria-label={`${label}: ${tr("Hodnota")}`}
+                              />
+                            </label>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
                   <div className="mg-view-compare">
                     <div className="mg-view-compare-head">
                       <span>{tr("Porovnat modely (multimód)")}</span>
-                      {!isCloud && (
+                      {!onlyCloud && (
                         <span className="mg-view-compare-actions">
                           {!allCompared && (
                             <button
@@ -2855,7 +2849,7 @@ export function MeteogramBody({
                         </span>
                       )}
                     </div>
-                    {isCloud ? (
+                    {onlyCloud ? (
                       <p className="mg-view-compare-note">
                         {tr("Porovnání modelů není u oblačnosti dostupné.")}
                       </p>
@@ -2894,24 +2888,7 @@ export function MeteogramBody({
         </div>
       )}
 
-      {active && !multiMode && (
-        <StatReadout
-          p={active}
-          tab={tab}
-          activity={activity}
-          tabOrder={tabOrder}
-          multiSelect={multiMode}
-          activeTabs={openTabs}
-          onTab={multiMode && onToggleTab ? onToggleTab : setTab}
-          pressureDelta={pressureDelta}
-          visible={(t) =>
-            multiMode ? !!openTabs?.includes(t) : pinned[t] || tab === t
-          }
-          range={spreadRangeAt ? spreadRangeAt(ci) : null}
-        />
-      )}
-
-      {showTypeInfo && <p className="mg-typeinfo">{tr(TAB_INFO[tab])}</p>}
+      {multiMode && typeInfo}
     </>
   );
 
@@ -3890,16 +3867,14 @@ export function MeteogramBody({
       <>
         <StatReadout
           p={active}
-          tab={onFocusTab != null ? focusTab ?? null : focusTab ?? tab}
           activity={activity}
           tabOrder={tabOrder}
-          activeTabs={openTabs}
-          onTab={onFocusTab ?? setTab}
+          selected={soloTab ?? null}
+          onTab={onStat}
           pressureDelta={pressureDelta}
-          visible={(t) => openTabs.includes(t)}
+          visible={(t) => !!stats[t] || soloTab === t}
           range={null}
           shrinkMode
-          readOnly={!onFocusTab}
         />
         {compareModels.length > 0 && (
           <div className="mg-compare-legend-wrap">
@@ -3908,7 +3883,7 @@ export function MeteogramBody({
                 .filter((m) => m !== "best_match")
                 .map((m) => {
                   const v = modelValues?.get(m);
-                  const legendTab = focusTab ?? openTabs?.[0] ?? "temp";
+                  const legendTab = openTabs?.[0] ?? "temp";
                   return (
                     <span className="mg-legend-item" key={`cmp-${m}`}>
                       <span
@@ -3973,10 +3948,9 @@ export function MeteogramBody({
   }
 
   if (parts === "plot") {
-    const isFocused = multiMode && focusTab != null && focusTab === chartTab;
     return (
       <div
-        className={`mg-plot-stack-item${isFocused ? " focused" : ""}`}
+        className="mg-plot-stack-item"
         data-mg-chart={chartTab}
         aria-label={multiMode ? tr(TAB_LABEL[chartTab]) : undefined}
       >
@@ -3993,28 +3967,29 @@ export function MeteogramBody({
   }
 
   return (
-    <section className="card meteogram-card">
-      {chromeContent}
+    <>
+      <StatReadout
+        p={active}
+        activity={activity}
+        tabOrder={tabOrder}
+        selected={soloTab ?? null}
+        onTab={onStat}
+        pressureDelta={pressureDelta}
+        visible={(t) => !!stats[t] || soloTab === t}
+        range={spreadRangeAt ? spreadRangeAt(ci) : null}
+      />
+      {typeInfo}
       {plotContent}
-    </section>
+    </>
   );
 }
 
-function MeteogramMulti(props: Props) {
-  const [tab, setTab] = useStoredState<Tab>("zmoknu.mgTab", "temp");
-  const [openTabsRaw, setOpenTabs] = useStoredState<Tab[]>(
-    "zmoknu.mgOpenTabs",
-    ["temp"]
-  );
-  const [tabOrderRaw] = useStoredState<Tab[]>("zmoknu.mgTabOrder", ALL_TABS);
-  const tabOrder = useMemo(() => normalizeTabOrder(tabOrderRaw), [tabOrderRaw]);
-  const openTabs = useMemo(() => {
-    const valid = openTabsRaw.filter((t) => ALL_TABS.includes(t));
-    const list = valid.length ? valid : [tab];
-    return [...list].sort((a, b) => tabOrder.indexOf(a) - tabOrder.indexOf(b));
-  }, [openTabsRaw, tab, tabOrder]);
-  const [highlightTab, setHighlightTab] = useState<Tab | null>(null);
-  const [cursor, setCursor] = useState(0);
+/** Zásobník grafů pod sebou se společnou lepivou hlavičkou. */
+function MeteogramStack({
+  cursor = 0,
+  ...props
+}: Props & { openTabs: Tab[] }) {
+  const { openTabs } = props;
   const deferredCursor = useDeferredValue(cursor);
   const [modelValues, setModelValues] = useState<Map<string, number>>(
     () => new Map()
@@ -4074,147 +4049,84 @@ function MeteogramMulti(props: Props) {
     ro.observe(el);
     setPlotWidth(el.clientWidth);
     return () => ro.disconnect();
-  }, [openTabs.length]);
-
-  const toggleTab = (t: Tab) => {
-    setTab(t);
-    const base = openTabs.filter((x: Tab) => ALL_TABS.includes(x));
-    const cur = base.length ? base : [tab];
-    if (cur.includes(t)) {
-      if (cur.length === 1) return;
-      setOpenTabs(cur.filter((x: Tab) => x !== t));
-    } else {
-      setOpenTabs([...cur, t]);
-    }
-  };
-
-  const focusChart = (t: Tab) => {
-    if (!openTabs.includes(t)) return;
-    if (highlightTab === t) {
-      setHighlightTab(null);
-      return;
-    }
-    setHighlightTab(t);
-    setTab(t);
-    requestAnimationFrame(() => {
-      const root = stackRef.current;
-      const target = root?.querySelector(
-        `[data-mg-chart="${t}"]`
-      ) as HTMLElement | null;
-      const sticky = root?.querySelector(
-        ".mg-plots-sticky"
-      ) as HTMLElement | null;
-      if (!target || !sticky) return;
-
-      const stickyBottom = sticky.getBoundingClientRect().bottom;
-      const targetTop = target.getBoundingClientRect().top;
-      const gap = 6;
-      const delta = targetTop - stickyBottom - gap;
-      if (Math.abs(delta) > 2) {
-        window.scrollBy({ top: delta, behavior: "smooth" });
-      }
-    });
-  };
+  }, []);
 
   return (
-    <section className="card meteogram-card meteogram-card-multi">
-      <MeteogramBody
-        {...props}
-        parts="chrome"
-        multiMode
-        openTabs={openTabs}
-        onToggleTab={toggleTab}
-        focusTab={highlightTab}
-        onFocusTab={focusChart}
-        cursor={cursor}
-        onCursorChange={setCursor}
+    <div ref={stackRef} className="mg-plots-wrap">
+      <div
+        ref={stickySentinelRef}
+        className="mg-sticky-sentinel"
+        aria-hidden="true"
       />
-      <div ref={stackRef} className="mg-plots-wrap">
-        <div
-          ref={stickySentinelRef}
-          className="mg-sticky-sentinel"
-          aria-hidden="true"
-        />
-        <div className="mg-plots-sticky">
-          <div ref={legendRef} className="mg-sticky-legend">
-            <MeteogramBody
-              {...props}
-              parts="legend"
-              multiMode
-              openTabs={openTabs}
-              focusTab={highlightTab}
-              onFocusTab={focusChart}
-              cursor={cursor}
-              onCursorChange={setCursor}
-              modelValues={modelValues}
-            />
-          </div>
-          {plotWidth > 0 && (
-            <div className="mg-plot-chrome">
-              <MeteogramBody
-                {...props}
-                parts="strip"
-                multiMode
-                plotWidth={plotWidth}
-                cursor={cursor}
-                onCursorChange={setCursor}
-              />
-              <MeteogramBody
-                {...props}
-                parts="axis"
-                multiMode
-                plotWidth={plotWidth}
-                cursor={cursor}
-                onCursorChange={setCursor}
-              />
-              <MeteogramBody
-                {...props}
-                parts="head"
-                multiMode
-                plotWidth={plotWidth}
-                cursor={cursor}
-                onCursorChange={setCursor}
-              />
-            </div>
-          )}
+      <div className="mg-plots-sticky">
+        <div ref={legendRef} className="mg-sticky-legend">
+          <MeteogramBody
+            {...props}
+            parts="legend"
+            multiMode
+            cursor={cursor}
+            modelValues={modelValues}
+          />
         </div>
         {plotWidth > 0 && (
-          <div className="mg-plots-graphs">
+          <div className="mg-plot-chrome">
             <MeteogramBody
               {...props}
-              parts="frame"
+              parts="strip"
               multiMode
               plotWidth={plotWidth}
               cursor={cursor}
-              onCursorChange={setCursor}
             />
-            <div className="mg-plots-stack">
-              {openTabs.map((t, i) => (
-                <MeteogramBody
-                  key={t}
-                  {...props}
-                  parts="plot"
-                  multiMode
-                  fixedTab={t}
-                  focusTab={highlightTab}
-                  hideLegend
-                  hideIcons
-                  cursor={deferredCursor}
-                  onCursorChange={setCursor}
-                  plotWidth={plotWidth}
-                  onModelValues={i === 0 ? setModelValues : undefined}
-                />
-              ))}
-            </div>
+            <MeteogramBody
+              {...props}
+              parts="axis"
+              multiMode
+              plotWidth={plotWidth}
+              cursor={cursor}
+            />
+            <MeteogramBody
+              {...props}
+              parts="head"
+              multiMode
+              plotWidth={plotWidth}
+              cursor={cursor}
+            />
           </div>
         )}
       </div>
-    </section>
+      {plotWidth > 0 && (
+        <div className="mg-plots-graphs">
+          <MeteogramBody
+            {...props}
+            parts="frame"
+            multiMode
+            plotWidth={plotWidth}
+            cursor={cursor}
+          />
+          <div className="mg-plots-stack">
+            {openTabs.map((t, i) => (
+              <MeteogramBody
+                // Samotný graf je vyšší – nová instance přepočítá uložené křivky.
+                key={openTabs.length > 1 ? t : `solo-${t}`}
+                {...props}
+                parts="plot"
+                multiMode
+                fixedTab={t}
+                hideLegend
+                hideIcons
+                cursor={deferredCursor}
+                plotWidth={plotWidth}
+                onModelValues={i === 0 ? setModelValues : undefined}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
 export default function Meteogram(props: Props) {
-  const [multiCharts] = useStoredState("zmoknu.mgMultiCharts", false);
   const maxDays = useMgMaxDays();
   const [days] = useStoredState("zmoknu.mgDays", 2);
   const todayStr = isoLocal(zonedNow(props.utcOffset));
@@ -4223,11 +4135,63 @@ export default function Meteogram(props: Props) {
     props.activeDate || todayStr,
     clampMgDays(days, maxDays)
   );
-  const next = { ...props, windowStart };
-  if (!props.embed && !props.parts && multiCharts) {
-    return <MeteogramMulti {...next} />;
-  }
-  return <MeteogramBody {...next} />;
+  const { fixed } = useMeteogramLayout();
+  const multi = fixed.length > 1;
+  const [cursor, setCursor] = useState(0);
+  // Klik na hodnotu (nebo název v nastavení) nechá vidět jen její graf, další
+  // klik vrátí pevné grafy.
+  const [solo, setSolo] = useState<Tab | null>(null);
+  // Změna pevných grafů v nastavení má být hned vidět.
+  useEffect(() => setSolo(null), [fixed]);
+  const shown = useMemo(() => (solo ? [solo] : fixed), [solo, fixed]);
+  const cardRef = useRef<HTMLElement>(null);
+
+  const onStat = (t: Tab) => {
+    const isOnlyFixed = !multi && fixed[0] === t;
+    const nextSolo = solo === t || isOnlyFixed ? null : t;
+    setSolo(nextSolo);
+    if (!nextSolo) return;
+    // Místo zásobníku zůstal jeden graf – když skončil schovaný nad lepivou
+    // hlavičkou, vrátíme ho pod ni. Jinak se stránka nehýbe.
+    requestAnimationFrame(() => {
+      const start = cardRef.current?.querySelector(".mg-sticky-sentinel");
+      if (!start) return;
+      const headerH =
+        parseFloat(
+          getComputedStyle(
+            document.querySelector(".app") ?? document.documentElement
+          ).getPropertyValue("--header-h")
+        ) || 0;
+      const delta = start.getBoundingClientRect().top - headerH;
+      if (delta < -8) window.scrollBy({ top: delta, behavior: "smooth" });
+    });
+  };
+
+  const next = { ...props, windowStart, openTabs: shown, soloTab: solo, onStat };
+  if (!props.hourly.length) return null;
+  return (
+    <section
+      ref={cardRef}
+      className={`card meteogram-card${multi ? " meteogram-card-multi" : ""}`}
+    >
+      <MeteogramBody
+        {...next}
+        parts="chrome"
+        multiMode={multi}
+        cursor={cursor}
+        onCursorChange={setCursor}
+      />
+      {multi ? (
+        <MeteogramStack
+          {...next}
+          cursor={cursor}
+          onCursorChange={setCursor}
+        />
+      ) : (
+        <MeteogramBody {...next} />
+      )}
+    </section>
+  );
 }
 
 // Stručný přehled vybraného dne nad meteogramem.
@@ -4351,37 +4315,27 @@ function bestStatCols(count: number, maxCols: number): number {
 // Panel s ikonami pro hodinu pod kurzorem – pevné rozložení, nehýbe se.
 function StatReadout({
   p,
-  tab,
   activity,
   tabOrder,
-  multiSelect,
-  activeTabs,
+  selected,
   onTab,
   pressureDelta,
   visible,
   range,
-  compact = false,
   shrinkMode = false,
-  readOnly = false,
 }: {
   p: HourlyPoint;
-  tab: Tab | null;
   activity: Activity;
   tabOrder: Tab[];
-  multiSelect?: boolean;
-  activeTabs?: Tab[];
-  onTab: (t: Tab) => void;
+  /** Zvýrazněná hodnota – jen ta, na kterou se kleplo; u pevných grafů žádná. */
+  selected: Tab | null;
+  onTab?: (t: Tab) => void;
   pressureDelta: number;
   visible: (t: Tab) => boolean;
   range?: { min: number; max: number } | null;
-  compact?: boolean;
   shrinkMode?: boolean;
-  readOnly?: boolean;
 }) {
   const info = describeWeather(p.weatherCode);
-  const isOn = (t: Tab) =>
-    !readOnly &&
-    (multiSelect ? !!activeTabs?.includes(t) : tab != null && tab === t);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(0);
@@ -4400,12 +4354,12 @@ function StatReadout({
       const gap =
         parseFloat(getComputedStyle(el).columnGap) || (wideMq.matches ? 10 : 5);
       if (wideMq.matches) {
-        const min = shrinkMode ? 108 : compact ? 118 : 152;
+        const min = shrinkMode ? 108 : 152;
         const maxCols = Math.max(1, Math.floor((w + gap) / (min + gap)));
         setCols(bestStatCols(count, maxCols));
         return;
       }
-      const min = shrinkMode ? 52 : compact ? 56 : 60;
+      const min = shrinkMode ? 52 : 60;
       const maxCols = Math.max(1, Math.floor((w + gap) / (min + gap)));
       setCols(bestStatCols(count, maxCols));
     };
@@ -4417,13 +4371,13 @@ function StatReadout({
       ro.disconnect();
       wideMq.removeEventListener("change", compute);
     };
-  }, [count, shrinkMode, compact]);
+  }, [count, shrinkMode]);
+
+  if (!count) return null;
 
   return (
     <div
-      className={`mg-stats${
-        shrinkMode ? " shrink" : compact ? " compact" : ""
-      }${readOnly ? " readonly" : ""}`}
+      className={`mg-stats${shrinkMode ? " shrink" : ""}`}
       ref={wrapRef}
       style={
         cols > 0
@@ -4442,8 +4396,8 @@ function StatReadout({
           p={p}
           activity={activity}
           info={info}
-          isOn={isOn(tile)}
-          onTab={onTab}
+          isOn={selected === tile}
+          onTab={(t) => onTab?.(t)}
           range={range}
           pressureDelta={pressureDelta}
         />
@@ -4931,26 +4885,6 @@ function GripGlyph() {
       <circle cx="15" cy="12" r="1.6" />
       <circle cx="9" cy="18" r="1.6" />
       <circle cx="15" cy="18" r="1.6" />
-    </svg>
-  );
-}
-
-function PinGlyph({ filled }: { filled: boolean }) {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill={filled ? "currentColor" : "none"}
-      aria-hidden="true"
-    >
-      <path
-        d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z M12 14v7"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
     </svg>
   );
 }
