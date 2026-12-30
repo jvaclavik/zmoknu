@@ -2,6 +2,235 @@ import type { ClothKind } from "../lib/outfit";
 
 // Piktogramy oblečení. Používá je karta „Co si vzít na sebe", tester i meteogram
 // oblečení – proto samostatný modul (a `size` pro menší varianty v grafu).
+// `body` jsou plochy s lehkou výplní, `lines` jemné detaily (zip, šněrování…).
+// Vše v mřížce 48 × 48.
+const ICONS: Record<ClothKind, { body: string[]; lines: string[] }> = {
+  tshirt: {
+    body: [
+      "M17 8 6.5 13.5 10 22l4.5-2v20h19V20l4.5 2 3.5-8.5L31 8c-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [],
+  },
+  longsleeve: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v19h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8c-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [
+      "M6 28.5l6 1M42 28.5l-6 1",
+    ],
+  },
+  shirt: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v19h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8l-7 7-7-7z",
+    ],
+    lines: [
+      "M17 8l1.5 8.5L24 15l5.5 1.5L31 8",
+      "M24 15v25",
+      "M27 21.5v.1M27 27.5v.1M27 33.5v.1",
+    ],
+  },
+  sweater: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v19h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8c-2 4.6-12 4.6-14 0z",
+      "M17 8c-1-7 15-7 14 0-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [
+      "M21 12.5v6M27 12.5v6",
+      "M18.5 35l2-7h7l2 7z",
+    ],
+  },
+  warmsweater: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v19h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8c-2 4.6-12 4.6-14 0z",
+      "M18 4.5h12v4.7c-2.5 2.6-9.5 2.6-12 0z",
+    ],
+    lines: [
+      "M14.5 21l3.2 3.5L21 21l3 3.5 3-3.5 3.3 3.5 3.2-3.5",
+      "M14.5 28l3.2 3.5L21 28l3 3.5 3-3.5 3.3 3.5 3.2-3.5",
+      "M14.5 36.5h19",
+    ],
+  },
+  jacket: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v19h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8c-2 4.6-12 4.6-14 0z",
+      "M17 8l1.5-4h11L31 8c-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [
+      "M24 11.5V40",
+      "M18 27l2 5M30 27l-2 5",
+      "M14.5 36.5h19",
+    ],
+  },
+  coat: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v22h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8c-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [
+      "M17 8l7 12 7-12",
+      "M24 20v23",
+      "M27.5 25v.1M27.5 31v.1",
+      "M17.5 34h3.5M27 37h3.5",
+    ],
+  },
+  downvest: {
+    body: [
+      "M17 8l-4.5 3c1.5 5 .5 7.5-1.5 10v19h26V21c-2-2.5-3-5-1.5-10L31 8c-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [
+      "M24 11.5V40",
+      "M11 22h26M11 28h26M11 34h26",
+    ],
+  },
+  downjacket: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v19h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8c-2 4.6-12 4.6-14 0z",
+      "M17 8c-1-7 15-7 14 0-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [
+      "M24 11.5V40",
+      "M14.5 21h19M14.5 27.5h19M14.5 34h19",
+      "M7 22l6 1.5M41 22l-6 1.5M6 28.5l6 1M42 28.5l-6 1",
+    ],
+  },
+  raincoat: {
+    body: [
+      "M17 8 10 11.5C8.4 12.4 7.8 13.6 7.5 15.5L5 33.5l5.8 1L14.5 21v22h19V21l3.7 13.5 5.8-1-2.5-18c-.3-1.9-.9-3.1-2.5-4L31 8c-2 4.6-12 4.6-14 0z",
+      "M17 8c-1-7 15-7 14 0-2 4.6-12 4.6-14 0z",
+    ],
+    lines: [
+      "M24 11.5V43",
+      "M19 24v3M29 27v3M19 34v3M29 36v3",
+    ],
+  },
+  shorts: {
+    body: [
+      "M11 10h26l3.5 26H27l-3-13-3 13H7.5z",
+    ],
+    lines: [
+      "M10.3 15.5h27.4",
+      "M24 15.5V23",
+    ],
+  },
+  pants: {
+    body: [
+      "M15 5h18l3 38h-8.5L24 19l-3.5 24H12z",
+    ],
+    lines: [
+      "M14.6 10.5h18.8",
+      "M24 10.5V19",
+    ],
+  },
+  beanie: {
+    body: [
+      "M10 29C9 9 39 9 38 29z",
+      "M10 29h28a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3z",
+      "M24 5.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8z",
+    ],
+    lines: [
+      "M15 29v9M21 29v9M27 29v9M33 29v9",
+    ],
+  },
+  gloves: {
+    body: [
+      "M15 35c-5-7-6-18-1-24 4-5 14-4 16 4l1.5 9c1-4 3-7 6-6 4 1.5 1 9-1.5 12.5L32 35z",
+      "M15 35h17a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z",
+    ],
+    lines: [],
+  },
+  scarf: {
+    body: [
+      "M18 22l-5 18 8 2 5-19z",
+      "M23 23l4 18 8-2-5-17z",
+      "M11 12c3-7 23-7 26 0 1.5 3.5 1.5 6 0 8.5-4 5.5-22 5.5-26 0-1.5-2.5-1.5-5 0-8.5z",
+    ],
+    lines: ["M15 13c3 3.5 15 3.5 18 0", "M14.2 36l8 2M26 36.5l8-2"],
+  },
+  umbrella: {
+    body: [
+      "M24 8C12 8 5 16 4.5 26c3-3 7-3 9.7 0 2.8-3 7-3 9.8 0 2.8-3 7-3 9.8 0 2.7-3 6.7-3 9.7 0C43 16 36 8 24 8z",
+    ],
+    lines: [
+      "M24 4.5V8",
+      "M24 26v13c0 5-7 5-7 .5",
+    ],
+  },
+  cap: {
+    body: [
+      "M8 30C7 10 34 9 35 28z",
+      "M8 30l27-2c5 .5 9 3 10 6.5-6 1-11-1.5-18-1.5H11c-2 0-3-1-3-3z",
+    ],
+    lines: [
+      "M20 14.5c-2.5 4-3 9-2.5 14.7",
+    ],
+  },
+  sunglasses: {
+    body: [
+      "M5 18h15.5v5c0 10.5-15.5 10.5-15.5 0z",
+      "M27.5 18H43v5c0 10.5-15.5 10.5-15.5 0z",
+    ],
+    lines: [
+      "M20.5 20.5c2-2 5-2 7 0",
+    ],
+  },
+  sunscreen: {
+    body: [
+      "M13 6h22l-3 29H16z",
+      "M16 35h16v7H16z",
+    ],
+    lines: [
+      "M24 16a4 4 0 1 1 0 8 4 4 0 0 1 0-8z",
+      "M24 11.5v1M24 27.5v1M15.7 20h1M31.3 20h1M18.5 14.5l.5.5M29.5 14.5l-.5.5M18.5 25.5l.5-.5M29.5 25.5l-.5-.5",
+    ],
+  },
+  boots: {
+    body: [
+      "M13 8h15v14c2.5 3.5 7 4.5 11 6 3 1.2 4 3.5 4 8H13z",
+      "M11 36h33v4.5H11z",
+    ],
+    lines: [
+      "M22 13h6M22 18h6M24 23l4.5-2.5",
+    ],
+  },
+  winterboots: {
+    body: [
+      "M13 8h15v14c2.5 3.5 7 4.5 11 6 3 1.2 4 3.5 4 8H13z",
+      "M12.5 4h16a2.5 2.5 0 0 1 2.5 2.5v3a2.5 2.5 0 0 1-2.5 2.5h-16A2.5 2.5 0 0 1 10 9.5v-3A2.5 2.5 0 0 1 12.5 4z",
+      "M11 36h33v5H11z",
+    ],
+    lines: [
+      "M13 28h12",
+      "M17 41v2M23 41v2M29 41v2M35 41v2M41 41v2",
+    ],
+  },
+  sneakers: {
+    body: [
+      "M6 17c3 3 8 2.5 10-1.5l3-1.5 9 9.5c3 2.5 7 2.5 11 4 3.5 1.3 4.5 3.5 4.5 6.5h-38C4.5 28 4.5 22 6 17z",
+      "M4.5 34h39.5v1.5a3 3 0 0 1-3 3H7.5a3 3 0 0 1-3-3z",
+    ],
+    lines: [
+      "M19 21.5l3.5-3M23 25.5l3.5-3",
+    ],
+  },
+  sandals: {
+    body: [
+      "M22 32c0-8 5-11 11-9 5 1.5 7 5 7 9.5z",
+      "M4.5 32h39v2.5a4 4 0 0 1-4 4h-31a4 4 0 0 1-4-4z",
+    ],
+    lines: [
+      "M7 32c-1-6-.5-11 1.5-15",
+      "M7.7 20c6 2.5 12 5 15.3 8",
+    ],
+  },
+  none: {
+    body: [
+      "M24 9a15 15 0 1 1 0 30 15 15 0 0 1 0-30z",
+    ],
+    lines: [
+      "M17 24l5 5 9-11",
+    ],
+  },
+};
+
 export function ClothIcon({
   kind,
   size = 40,
@@ -9,203 +238,25 @@ export function ClothIcon({
   kind: ClothKind;
   size?: number;
 }) {
-  const common = {
-    width: size,
-    height: size,
-    viewBox: "0 0 48 48",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 2,
-    strokeLinejoin: "round" as const,
-    strokeLinecap: "round" as const,
-    "aria-hidden": true,
-  };
-  switch (kind) {
-    case "tshirt":
-      return (
-        <svg {...common}>
-          <path d="M18 8l-10 6 4 7 5-3v18h22V18l5 3 4-7-10-6c-2 4-18 4-20 0z" />
-        </svg>
-      );
-    case "longsleeve":
-      return (
-        <svg {...common}>
-          <path d="M18 8L8 13l-3 15 5 1 3-10v22h22V19l3 10 5-1-3-15-10-5c-2 4-18 4-20 0z" />
-        </svg>
-      );
-    case "shirt":
-      return (
-        <svg {...common}>
-          <path d="M18 8L8 13l-3 15 5 1 3-10v22h22V19l3 10 5-1-3-15-10-5" />
-          <path d="M18 8l6 6 6-6" />
-          <path d="M24 14v26" />
-          <path d="M24 22v0.1M24 29v0.1M24 36v0.1" />
-        </svg>
-      );
-    case "shorts":
-      return (
-        <svg {...common}>
-          <path d="M11 11h26v6l-3 13h-8l-2-10-2 10h-8l-3-13z" />
-          <path d="M24 17v4" />
-        </svg>
-      );
-    case "pants":
-      return (
-        <svg {...common}>
-          <path d="M16 8h16v7l-2 26h-6l-1-24-1 24h-6l-2-26z" />
-          <path d="M24 15v5" />
-        </svg>
-      );
-    case "sweater":
-      return (
-        <svg {...common}>
-          <path d="M16 13l-8 5 4 8 4-2v16h16V24l4 2 4-8-8-5c-1 3-15 3-16 0z" />
-          <path d="M19 14c-2-7 12-7 10 0" />
-          <path d="M22 16v5M26 16v5" />
-          <path d="M18 31h12" />
-        </svg>
-      );
-    case "warmsweater":
-      return (
-        <svg {...common}>
-          <path d="M17 10l-9 5 3 9 5-2v18h16V22l5 2 3-9-9-5z" />
-          <path d="M17 10c1 3 13 3 14 0" />
-          <path d="M19 25l5 3 5-3M19 31l5 3 5-3" />
-        </svg>
-      );
-    case "jacket":
-      return (
-        <svg {...common}>
-          <path d="M18 12c0-4 12-4 12 0" />
-          <path d="M18 12 10 17l3 8 5-2v17h14V23l5 2 3-8-8-5c-2 3-12 3-14 0z" />
-          <path d="M24 13v26" />
-        </svg>
-      );
-    case "coat":
-      return (
-        <svg {...common}>
-          <path d="M19 8l-9 6 3 6 4-2v24h22V18l4 2 3-6-9-6c-1 4-17 4-18 0z" />
-          <path d="M24 12v30M28 20h8M28 28h8" />
-        </svg>
-      );
-    case "downvest":
-      return (
-        <svg {...common}>
-          <path d="M18 11h12" />
-          <path d="M18 11l-4 7v24h20V18l-4-7H18" />
-          <path d="M24 12v28" />
-          <path d="M16 22h16M16 28h16M16 34h16" />
-        </svg>
-      );
-    case "downjacket":
-      return (
-        <svg {...common}>
-          <path d="M17 9c2 3 12 3 14 0l9 5-3 8-4-2v22H15V20l-4 2-3-8z" />
-          <path d="M24 10v34" />
-          <path d="M16 18h6M26 18h6M16 25h6M26 25h6M16 32h6M26 32h6" />
-        </svg>
-      );
-    case "beanie":
-      return (
-        <svg {...common}>
-          <path d="M10 30a14 14 0 0 1 28 0" />
-          <path d="M8 30h32v6H8z" />
-          <path d="M11 33h26" />
-        </svg>
-      );
-    case "gloves":
-      return (
-        <svg {...common}>
-          <path d="M8 19c0-5 4-8 9-8s9 3 9 8v11c0 5-4 9-9 9s-9-4-9-9V19z" />
-          <path d="M4 27c-2 0-4 2-4 5v4c0 3 2 5 5 5" />
-          <path d="M22 19c0-5 4-8 9-8s9 3 9 8v11c0 5-4 9-9 9s-9-4-9-9V19z" />
-          <path d="M40 27c2 0 4 2 4 5v4c0 3-2 5-5 5" />
-        </svg>
-      );
-    case "scarf":
-      return (
-        <svg {...common}>
-          <path d="M14 12c6 6 14 6 20 0l3 5c-7 6-19 6-26 0z" />
-          <path d="M21 22v16h6V22" />
-        </svg>
-      );
-    case "umbrella":
-      return (
-        <svg {...common}>
-          <path d="M6 24c1-12 35-12 36 0z" />
-          <path d="M24 24v14c0 3-4 3-5 1" />
-        </svg>
-      );
-    case "raincoat":
-      return (
-        <svg {...common}>
-          <path d="M18 14c0-5 12-5 12 0" />
-          <path d="M18 14l-9 6 4 7 5-3v18h12V24l5 3 4-7-9-6c-2 4-10 4-12 0z" />
-        </svg>
-      );
-    case "cap":
-      return (
-        <svg {...common}>
-          <path d="M12 22C12 14 36 14 36 22" />
-          <path d="M12 22h24" />
-          <path d="M36 22c0 0 8 1 10 4v3H36" />
-        </svg>
-      );
-    case "sunglasses":
-      return (
-        <svg {...common}>
-          <path d="M7 21h13c0 5-13 5-13 0z" />
-          <path d="M28 21h13c0 5-13 5-13 0z" />
-          <path d="M20 22h8" />
-          <path d="M7 21 4 16" />
-          <path d="M41 21l3-5" />
-        </svg>
-      );
-    case "sunscreen":
-      return (
-        <svg {...common}>
-          <path d="M20 10h8v5h-8zM17 15h14v25H17z" />
-          <path d="M21 22h6M21 28h6" />
-        </svg>
-      );
-    case "boots":
-      return (
-        <svg {...common}>
-          <path d="M19 10h8v15h5c3 0 6 2 7 6l2 5H15l2-5c1-4 4-6 7-6h5V10z" />
-          <path d="M14 36h26" />
-          <path d="M21 14v10M27 14v10" />
-          <path d="M20 17h8M20 21h8" />
-        </svg>
-      );
-    case "sandals":
-      return (
-        <svg {...common}>
-          <path d="M12 30c0-5 4-8 12-8s12 3 12 8-5 6-12 6-12-1-12-6z" />
-          <path d="M24 22l-5 8M24 22l5 8M24 22v-4" />
-        </svg>
-      );
-    case "sneakers":
-      return (
-        <svg {...common}>
-          <path d="M7 32l3-11 6 4 11 3c4 1 8 2 8 5v3H7z" />
-          <path d="M7 36h28" />
-          <path d="M16 25l3 4M21 27l3 4M26 29l3 3" />
-        </svg>
-      );
-    case "winterboots":
-      return (
-        <svg {...common}>
-          <path d="M17 12h8v16h6c4 0 6 3 6 7v3H17z" />
-          <path d="M15 8h12v4H15z" />
-          <path d="M17 34h20" />
-        </svg>
-      );
-    case "none":
-      return (
-        <svg {...common}>
-          <circle cx="24" cy="24" r="15" />
-          <path d="M17 24l5 5 9-11" />
-        </svg>
-      );
-  }
+  const { body, lines } = ICONS[kind];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      {body.map((d) => (
+        <path key={d} d={d} fill="currentColor" fillOpacity={0.2} />
+      ))}
+      {lines.map((d) => (
+        <path key={d} d={d} strokeWidth={1.6} strokeOpacity={0.75} />
+      ))}
+    </svg>
+  );
 }

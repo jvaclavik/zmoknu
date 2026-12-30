@@ -1,25 +1,20 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { DailyPoint, HourlyPoint } from "../types";
 import { describeWeather } from "../lib/weatherCodes";
-import { tr } from "../lib/i18n";
+import { locDate } from "../lib/format";
+import { getLang, tr } from "../lib/i18n";
+import { precipOpacity, windBandColor } from "../lib/condColor";
+import { tempColor } from "../lib/tempColor";
 import { tempTier, type Tier } from "../lib/tiers";
 import { useStoredState } from "../lib/useStoredState";
 import {
   ACTIVITY_OFFSET,
   ACTIVITY_LABEL,
-  activeIndex,
-  scalePos,
-  BOOTS_STOPS,
-  BOOTS_STOPS_RUN,
-  BOTTOM_STOPS,
-  HEAD_STOPS,
-  JACKET_STOPS,
-  RAIN_STOPS,
-  SUN_STOPS,
-  TOP_STOPS,
+  outfitPieces,
+  rainNeed,
   type Activity,
   type ClothKind,
-  type ScaleStop,
+  type OutfitPiece,
 } from "../lib/outfit";
 
 // Stupnice a typy oblečení bydlí v ../lib/outfit (používá je i meteogram);
@@ -33,6 +28,7 @@ export { ClothIcon } from "./ClothIcon";
 import { ClothIcon } from "./ClothIcon";
 import BestWindow from "./BestWindow";
 import OutfitTester from "./OutfitTester";
+import WeatherIcon from "./WeatherIcon";
 
 interface Props {
   day: DailyPoint;
@@ -218,125 +214,148 @@ export function buildOutfit(
   };
 }
 
-interface ScaleDef {
-  key: string;
-  title: string;
-  stops: ScaleStop[];
-  value: number;
-  band?: [number, number];
-  readout: string;
-  // Kumulativní osa: potřeba je vše až po aktuální úroveň (např. sluneční
-  // ochrana – brýle + kšiltovka + krém současně), ne „buď/anebo".
-  cumulative?: boolean;
-  // Volby, které se berou jako „nezajímavý default" (např. tenisky) – osa se pak
-  // schová pod „Zobrazit více" stejně jako u „nic/netřeba".
-  mutedKinds?: ClothKind[];
+// Krátký závěr podle teploty. Konkrétní kusy ukazují ikony pod ním, takže je tu
+// neopakujeme (a nemůžou si s nimi odporovat).
+const HEADLINE: Record<Tier, string> = {
+  hot: "Bude horko – obleč se lehce",
+  warm: "Příjemně teplo",
+  mild: "Akorát – nic extrémního",
+  cool: "Spíš chladno",
+  cold: "Zima – pořádně se obleč",
+  freezing: "Mrzne – navlékni vrstvy",
+};
+
+// Části dne pro rozbalený přehled. Ráno a večer se oblékáme podle nejchladnější
+// hodiny, odpoledne podle nejteplejší.
+const DAY_PARTS = [
+  { key: "am", label: "Ráno", from: 6, to: 10, pick: Math.min },
+  { key: "pm", label: "Odpoledne", from: 12, to: 17, pick: Math.max },
+  { key: "eve", label: "Večer", from: 18, to: 22, pick: Math.min },
+];
+
+function dayParts(hourly: HourlyPoint[], date: string, activity: Activity) {
+  const day = hourly.filter(
+    (h) =>
+      h.time.slice(0, 10) === date && Number.isFinite(h.apparentTemperature),
+  );
+  return DAY_PARTS.flatMap((part) => {
+    const hours = day.filter((h) => {
+      const hr = locDate(h.time).getHours();
+      return hr >= part.from && hr < part.to;
+    });
+    if (!hours.length) return [];
+    const feels = part.pick(...hours.map((h) => h.apparentTemperature));
+    const mm = hours.reduce((sum, h) => sum + (h.precipitation || 0), 0);
+    const prob = Math.max(...hours.map((h) => h.precipitationProbability || 0));
+    const rain = rainNeed(mm, prob);
+    const uv = Math.max(...hours.map((h) => h.uvIndex || 0));
+    const eff = feels + ACTIVITY_OFFSET[activity];
+    // Ikona počasí: když prší, nejdeštivější hodina, jinak prostředek úseku.
+    const wx =
+      mm >= 0.3
+        ? hours.reduce((a, h) => (h.precipitation > a.precipitation ? h : a))
+        : hours[Math.floor(hours.length / 2)];
+    return [
+      {
+        ...part,
+        feels: Math.round(feels),
+        mm,
+        prob,
+        wind: Math.max(...hours.map((h) => h.windSpeed || 0)),
+        icon: describeWeather(wx.weatherCode),
+        isDay: wx.isDay,
+        pieces: outfitPieces({ eff, rain, uv, activity }),
+      },
+    ];
+  });
 }
 
-function WearScale({ title, stops, value, band, readout, cumulative }: ScaleDef) {
-  const centers = stops.map((s) => s.center);
-  const n = stops.length;
-  const fVal = scalePos(value, centers);
-  const activeIdx = activeIndex(value, stops);
-  // U kumulativní osy svítí všechny volby od první „reálné" (mimo „none") až po
-  // aktuální úroveň; jinak jen jedna aktivní zarážka.
-  const isActive = (i: number) =>
-    cumulative ? i >= 1 && i <= activeIdx : i === activeIdx;
-  const pickText = cumulative
-    ? stops
-        .filter((_, i) => isActive(i))
-        .map((s) => tr(s.label))
-        .join(" + ")
-    : tr(stops[activeIdx].label);
-  let bandStyle: { left: string; right: string } | null = null;
-  // Popisky min/max u proužku rozsahu (teplejší kraj vlevo, chladnější vpravo).
-  let bandLabels: {
-    leftPct: number;
-    rightPct: number;
-    leftTemp: number;
-    rightTemp: number;
-  } | null = null;
-  if (band) {
-    const a = scalePos(band[0], centers) * 100;
-    const b = scalePos(band[1], centers) * 100;
-    const leftPct = Math.min(a, b);
-    const rightPct = Math.max(a, b);
-    bandStyle = { left: `${leftPct}%`, right: `${100 - rightPct}%` };
-    bandLabels = {
-      leftPct,
-      rightPct,
-      leftTemp: Math.round(Math.max(band[0], band[1])),
-      rightTemp: Math.round(Math.min(band[0], band[1])),
-    };
-  }
+// Srážky a vítr: déšť tím sytější, čím je pravděpodobnější, vítr barevný podle síly.
+function RainWind({ mm, prob, wind }: { mm: number; prob: number; wind: number }) {
+  const wet = mm >= 0.1;
+  const amount = mm.toLocaleString(getLang() === "en" ? "en-GB" : "cs-CZ", {
+    maximumFractionDigits: 1,
+  });
   return (
-    <div className="wear-scale">
-      <div className="wear-scale-head">
-        <span className="wear-scale-title">{tr(title)}</span>
-        <span className="wear-scale-pick">{pickText}</span>
-      </div>
-      <div className="wear-scale-track">
-        {/* Úsek(y) aktuálního doporučení – „odkud kam" daný kus zasahuje. */}
-        {(cumulative ? activeIdx >= 1 : true) && (
-          <div
-            className="wear-scale-zone"
-            style={{
-              left: `${((cumulative ? 1 : activeIdx) / n) * 100}%`,
-              right: `${100 - ((activeIdx + 1) / n) * 100}%`,
-            }}
-          />
-        )}
-        {/* Předěly mezi jednotlivými kusy. */}
-        {stops.slice(1).map((s, k) => (
-          <span
-            key={`div-${s.kind}-${k}`}
-            className="wear-scale-div"
-            style={{ left: `${((k + 1) / n) * 100}%` }}
-          />
-        ))}
-        {/* Rozsah den/noc (pocitové min–max) jako tenký proužek pod tratí. */}
-        {bandStyle && <div className="wear-scale-band" style={bandStyle} />}
-        {bandLabels && (
-          <>
-            <span
-              className="wear-scale-minmax"
-              style={{ left: `${bandLabels.leftPct}%` }}
-            >
-              {bandLabels.leftTemp}°
-            </span>
-            {bandLabels.rightPct - bandLabels.leftPct > 6 && (
-              <span
-                className="wear-scale-minmax"
-                style={{ left: `${bandLabels.rightPct}%` }}
-              >
-                {bandLabels.rightTemp}°
-              </span>
-            )}
-          </>
-        )}
-        <div className="wear-scale-marker" style={{ left: `${fVal * 100}%` }}>
-          <span className="wear-scale-temp">{readout}</span>
-        </div>
-      </div>
-      <div
-        className="wear-scale-stops"
-        style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }}
+    <>
+      <span
+        className={wet ? "wear-rain" : undefined}
+        style={wet ? { opacity: precipOpacity(prob) } : undefined}
+        title={
+          wet && prob > 0
+            ? tr("{prob}% šance na déšť", { prob: Math.round(prob) })
+            : undefined
+        }
       >
-        {stops.map((s, i) => (
-          <div
-            key={s.kind + s.label}
-            className={`wear-scale-stop ${isActive(i) ? "active" : ""}`}
-          >
-            <span className="wear-scale-ic">
-              <ClothIcon kind={s.kind} />
-            </span>
-            <span>{tr(s.label)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+        {wet ? `${tr("srážky")} ${amount} mm` : tr("bez srážek")}
+      </span>
+      {" · "}
+      <span
+        className="wear-wind"
+        style={{ "--w": windBandColor(wind) } as CSSProperties}
+      >
+        {tr("vítr")} {wind.toFixed(0)} m/s
+      </span>
+    </>
   );
 }
+
+// Barva karty / řádku podle pocitové teploty – stejná stupnice jako u čísel.
+const accentStyle = (feels: number) =>
+  ({ "--wear-accent": tempColor(feels) }) as CSSProperties;
+
+function FeelsTemp({ value }: { value: number }) {
+  return (
+    <strong
+      className="wear-temp"
+      style={{ color: tempColor(value) }}
+    >
+      {Math.round(value)}°
+    </strong>
+  );
+}
+
+// Malé ikonky oblečení; po klepnutí se nad ikonkou ukáže, co to je.
+function PieceIcons({ pieces }: { pieces: OutfitPiece[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <span className="wear-part-icons" ref={ref}>
+      {pieces.map((it) => (
+        <button
+          type="button"
+          key={it.label}
+          className={`wear-mini ${open === it.label ? "on" : ""}`}
+          aria-label={tr(it.label)}
+          onClick={() => setOpen((o) => (o === it.label ? null : it.label))}
+        >
+          <ClothIcon kind={it.kind} size={26} />
+          {open === it.label && (
+            <span className="wear-mini-tip">{tr(it.label)}</span>
+          )}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+// Sloupce na mobilu: pět kusů se vejde do řádku, jinak po čtyřech zleva.
+const pieceCols = (n: number) => (n === 5 ? 5 : 4);
 
 export default function WhatToWear({
   day,
@@ -360,109 +379,24 @@ export default function WhatToWear({
     activity,
   );
   const [howOpen, setHowOpen] = useState(false);
-  // Ve výchozím stavu ukazujeme jen „co na sebe"; detaily (shrnutí, škály,
-  // nejlepší okno) jsou schované pod „Zobrazit více".
+  // Rozbalením přibude jen přehled, jak se obléct ráno, odpoledne a večer.
   const [detailsOpen, setDetailsOpen] = useState(false);
 
-  // Efektivní pocitová teplota (posunutá podle aktivity) pro osy oblečení –
-  // stejný základ jako doporučení výše, ať k sobě značka a ikony sedí.
-  const effHigh = feelsMax + ACTIVITY_OFFSET[activity];
-  const effLow = feelsMin + ACTIVITY_OFFSET[activity];
-  // Značku os řídíme stejnou hodnotou jako doporučení nahoře (buildOutfit staví
-  // na pocitovém maximu), aby seznam položek a osy vždy ukazovaly totéž.
-  const tempValue = effHigh;
-  const tempBand: [number, number] = [effLow, effHigh];
-  const tempReadout = `pocitově ${Math.round(effHigh)}°`;
-
-  // Míra potřeby deště: suchý den drží značku vlevo, vydatný déšť/bouřka vpravo.
-  const rainDry = wakeRainSum < 0.3;
-  const rainScore = outfit.flags.extremeRain
-    ? 95
-    : rainDry
-      ? 8
-      : Math.max(wakeRainProb, wakeRainSum >= 3 ? 70 : 0);
-  const uv = day.uvIndexMax;
-
-  const scaleDefs: ScaleDef[] = [
-    {
-      key: "top",
-      title: "Tělo",
-      stops: TOP_STOPS,
-      value: tempValue,
-      band: tempBand,
-      readout: tempReadout,
-    },
-    {
-      key: "jacket",
-      title: "Bunda",
-      stops: JACKET_STOPS,
-      value: tempValue,
-      band: tempBand,
-      readout: tempReadout,
-    },
-    {
-      key: "bottom",
-      title: "Nohy",
-      stops: BOTTOM_STOPS,
-      value: tempValue,
-      band: tempBand,
-      readout: tempReadout,
-    },
-    {
-      key: "boots",
-      title: "Boty",
-      stops: activity === "run" ? BOOTS_STOPS_RUN : BOOTS_STOPS,
-      value: tempValue,
-      band: tempBand,
-      readout: tempReadout,
-      mutedKinds: ["sneakers"],
-    },
-    {
-      key: "head",
-      title: "Teplé doplňky",
-      stops: HEAD_STOPS,
-      value: tempValue,
-      band: tempBand,
-      readout: tempReadout,
-      cumulative: true,
-    },
-    {
-      key: "rain",
-      title: "Déšť",
-      stops: RAIN_STOPS,
-      value: rainScore,
-      readout: `${Math.round(wakeRainProb)} %`,
-    },
-    {
-      key: "sun",
-      title: "Slunce",
-      stops: SUN_STOPS,
-      value: uv,
-      readout: `UV ${Math.round(uv)}`,
-      cumulative: true,
-    },
-  ];
-  // Osy, kde doporučení vyjde na „nic/netřeba" (nebo nezajímavý default jako
-  // tenisky), schováme pod „Zobrazit více".
-  const isMutedScale = (d: ScaleDef) => {
-    const kind = d.stops[activeIndex(d.value, d.stops)].kind;
-    return kind === "none" || (d.mutedKinds?.includes(kind) ?? false);
-  };
-  const shownScales = scaleDefs.filter((d) => !isMutedScale(d));
-  const hiddenScales = scaleDefs.filter((d) => isMutedScale(d));
-
-  // Seznam kusů nahoře je odvozený ze stejných os (aby seznam a osy vždy seděly).
-  // U kumulativních os bereme vše až po aktivní úroveň, jinak jen aktivní volbu.
-  const gridItems = scaleDefs.flatMap((d) => {
-    const idx = activeIndex(d.value, d.stops);
-    const chosen = d.cumulative ? d.stops.slice(1, idx + 1) : [d.stops[idx]];
-    return chosen
-      .filter((s) => s.kind !== "none")
-      .map((s) => ({ kind: s.kind, label: s.label }));
+  const pieces = outfitPieces({
+    eff: feelsMax + ACTIVITY_OFFSET[activity],
+    rain: rainNeed(wakeRainSum, wakeRainProb, outfit.flags.extremeRain),
+    uv: day.uvIndexMax,
+    activity,
   });
+  const parts = detailsOpen ? dayParts(hourly, date, activity) : [];
+
+  const oneTemp = Math.round(feelsMin) === Math.round(feelsMax);
 
   return (
-    <section className={`card wear-card wear-${outfit.accent} yr-has-more`}>
+    <section
+      className="card wear-card yr-has-more"
+      style={accentStyle((feelsMin + feelsMax) / 2)}
+    >
       <h2 className="card-title">
         {tr("Co si vzít na sebe")}
         <button
@@ -474,35 +408,70 @@ export default function WhatToWear({
           {tr("Jak to počítám?")}
         </button>
       </h2>
-      <ActivityPicker value={activity} onChange={setActivity} />
-      <div className="wear-grid">
-        {gridItems.map((it, i) => (
-          <div className="wear-item" key={`${it.kind}-${it.label}-${i}`}>
-            <ClothIcon kind={it.kind} />
-            <span className="wear-item-label">{tr(it.label)}</span>
-          </div>
-        ))}
+      <div className="wear-top">
+        <div className="wear-lead">
+          <p className="wear-headline">{tr(HEADLINE[outfit.accent])}</p>
+          <p className="wear-notes">
+            {tr("Pocitově")}{" "}
+            {!oneTemp && (
+              <>
+                <FeelsTemp value={feelsMin} /> {tr("až")}{" "}
+              </>
+            )}
+            <FeelsTemp value={feelsMax} />
+            {" · "}
+            <RainWind
+              mm={wakeRainSum}
+              prob={wakeRainProb}
+              wind={day.windSpeedMax}
+            />
+            {outfit.flags.sunny && ` · ${tr("silné slunce")}`}
+          </p>
+        </div>
+        <ActivityPicker value={activity} onChange={setActivity} />
       </div>
 
-      <BestWindow hourly={hourly} date={date} />
+      <ul
+        className="wear-pieces"
+        style={
+          {
+            "--wear-cols": pieceCols(pieces.length),
+          } as CSSProperties
+        }
+      >
+        {pieces.map((it) => (
+          <li className="wear-piece" key={it.label}>
+            <span className="wear-piece-ic">
+              <ClothIcon kind={it.kind} size={44} />
+            </span>
+            <span className="wear-piece-label">{tr(it.label)}</span>
+          </li>
+        ))}
+      </ul>
 
-      {detailsOpen && (
-        <>
-          <p className="wear-summary">{tr(outfit.summary)}</p>
-          <div className="wear-scales">
-            {[...shownScales, ...hiddenScales].map((d) => (
-              <WearScale
-                key={d.key}
-                title={d.title}
-                stops={d.stops}
-                value={d.value}
-                band={d.band}
-                readout={d.readout}
-              />
-            ))}
-          </div>
-        </>
+      {parts.length > 0 && (
+        <ul className="wear-parts">
+          {parts.map((part) => (
+            <li
+              className="wear-part"
+              key={part.key}
+              style={accentStyle(part.feels)}
+            >
+              <span className="wear-part-when">{tr(part.label)}</span>
+              <span className="wear-part-temp">
+                <WeatherIcon kind={part.icon.icon} isDay={part.isDay} size={26} />
+                <FeelsTemp value={part.feels} />
+              </span>
+              <span className="wear-part-facts">
+                <RainWind mm={part.mm} prob={part.prob} wind={part.wind} />
+              </span>
+              <PieceIcons pieces={part.pieces} />
+            </li>
+          ))}
+        </ul>
       )}
+
+      <BestWindow hourly={hourly} date={date} />
 
       <button
         type="button"

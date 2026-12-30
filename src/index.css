@@ -2448,278 +2448,175 @@ body::before {
 }
 
 /* Co si vzít na sebe */
-.wear-item-label {
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: var(--text);
-  line-height: 1.2;
-}
-.wear-item-note {
-  font-size: 0.68rem;
-  color: var(--wear-accent);
-  font-weight: 500;
-}
+/* --wear-accent nastavuje komponenta podle pocitové teploty. */
 .wear-card {
-  --wear-accent: #5bb6ff;
+  --wear-accent: var(--accent);
 }
-.wear-hot {
-  --wear-accent: #ff7a4d;
-}
-.wear-warm {
-  --wear-accent: #ffce5b;
-}
-.wear-mild {
-  --wear-accent: #5bd99a;
-}
-.wear-cool {
-  --wear-accent: #5bb6ff;
-}
-.wear-cold {
-  --wear-accent: #7f9be0;
-}
-.wear-freezing {
-  --wear-accent: #a9d2ff;
-}
-/* Light režim: tmavší/sytější akcenty (světle žlutá a světle modrá jako text
-   na světlém pozadí „mizí"). */
-:root[data-theme="light"] .wear-card {
-  --wear-accent: #1f7fd6;
-}
-:root[data-theme="light"] .wear-hot {
-  --wear-accent: #d64524;
-}
-:root[data-theme="light"] .wear-warm {
-  --wear-accent: #c07d00;
-}
-:root[data-theme="light"] .wear-mild {
-  --wear-accent: #16a06a;
-}
-:root[data-theme="light"] .wear-cool {
-  --wear-accent: #1f7fd6;
-}
-:root[data-theme="light"] .wear-cold {
-  --wear-accent: #4a5fc4;
-}
-:root[data-theme="light"] .wear-freezing {
-  --wear-accent: #3f7bce;
-}
-.wear-summary {
-  margin: 16px 0 12px;
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--wear-accent);
-}
-.wear-feelsnote {
-  margin: -8px 0 14px;
-  font-size: 0.78rem;
-  color: var(--muted);
-  font-weight: 500;
-}
-.wear-grid {
+/* Závěr vlevo, přepínač aktivity vpravo (na mobilu pod sebou). */
+.wear-top {
   display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  /* Scroll sahá až ke krajům karty (záporné okraje + kompenzační padding). */
-  margin-left: calc(-1 * var(--card-px));
-  margin-right: calc(-1 * var(--card-px));
-  padding: 0 var(--card-px) 4px;
-  scrollbar-width: none;
-}
-.wear-grid::-webkit-scrollbar {
-  display: none;
-}
-.wear-item {
-  flex: 0 0 auto;
-  width: 92px;
-  display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  height: 104px;
-  overflow: hidden;
-  padding: 10px 6px 8px;
-  border-radius: 14px;
-  background: rgba(var(--ov-rgb), 0.04);
-  border: 1px solid var(--card-border);
-  text-align: center;
-}
-.wear-item svg {
-  color: var(--wear-accent);
-}
-
-/* Osy oblečení: teplo (vlevo) → zima (vpravo), značka ukazuje doporučení. */
-.wear-scales {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  margin: 6px 0 18px;
-  padding: 18px 16px 14px;
-  border-radius: 16px;
-  background: rgba(var(--ov-rgb), 0.04);
-  border: 1px solid var(--card-border);
-}
-.wear-scale-head {
-  display: flex;
-  align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 26px;
+  gap: 12px 20px;
 }
-.wear-scale-title {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+.wear-headline {
+  margin: 0;
+  font-size: 1.2rem;
   font-weight: 700;
-}
-.wear-scale-pick {
-  font-size: 0.95rem;
-  font-weight: 800;
+  line-height: 1.25;
   color: var(--wear-accent);
 }
-.wear-scale-track {
-  position: relative;
-  height: 8px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ff8a5b 0%, #ffce5b 42%, #6fa8ff 100%);
-}
-/* Aktivní zóna – vyznačuje, odkud kam sahá doporučený kus (i více u kumulativních). */
-.wear-scale-zone {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--wear-accent) 20%, transparent);
-  border: 1.5px solid color-mix(in srgb, var(--wear-accent) 65%, transparent);
-  z-index: 1;
-}
-/* Předěly mezi kusy – zářezy v barvě pozadí. */
-.wear-scale-div {
-  position: absolute;
-  top: 50%;
-  width: 2px;
-  height: 14px;
-  border-radius: 1px;
-  background: var(--surface-0);
-  opacity: 0.9;
-  transform: translate(-50%, -50%);
-  z-index: 2;
-}
-/* Rozsah den/noc – tenký proužek těsně pod tratí. */
-.wear-scale-band {
-  position: absolute;
-  bottom: -7px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(var(--ov-rgb), 0.55);
-  z-index: 2;
-}
-/* Popisky min/max u konců proužku rozsahu. */
-.wear-scale-minmax {
-  position: absolute;
-  bottom: -23px;
-  transform: translateX(-50%);
-  font-size: 0.62rem;
-  font-weight: 700;
+.wear-notes {
+  margin: 3px 0 0;
+  font-size: 0.86rem;
   color: var(--muted);
-  white-space: nowrap;
-  z-index: 2;
 }
-.wear-scale-marker {
-  position: absolute;
-  top: 50%;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: rgb(var(--ov-rgb));
-  border: 3px solid var(--surface-0);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-  transform: translate(-50%, -50%);
-  z-index: 3;
-}
-.wear-scale-temp {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgb(var(--ov-rgb));
-  color: var(--surface-0);
-  font-size: 0.72rem;
-  font-weight: 800;
-  line-height: 1;
-  padding: 3px 7px;
-  border-radius: 8px;
-  white-space: nowrap;
-}
-.wear-scale-temp::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  border: 5px solid transparent;
-  border-top-color: rgb(var(--ov-rgb));
-}
-.wear-scale-stops {
+/* Celý outfit najednou – bez posouvání a bez krabiček. */
+.wear-pieces {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
   display: grid;
-  gap: 2px;
-  margin-top: 28px;
+  grid-template-columns: repeat(var(--wear-cols), minmax(0, 1fr));
+  gap: 16px 6px;
 }
-.wear-scale-stop {
+.wear-piece {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 8px 4px 6px;
-  border-radius: 12px;
+  gap: 8px;
+  min-width: 0;
   text-align: center;
-  color: var(--muted);
-  opacity: 0.55;
-  transition:
-    opacity 0.15s ease,
-    background 0.15s ease,
-    color 0.15s ease;
 }
-.wear-scale-stop svg {
-  width: 26px;
-  height: 26px;
+.wear-piece-ic {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--wear-accent);
+  background: color-mix(in srgb, var(--wear-accent) 13%, transparent);
 }
-.wear-scale-stop span {
-  font-size: 0.68rem;
-  line-height: 1.15;
+.wear-piece-ic svg {
+  width: 60%;
+  height: 60%;
+}
+.wear-piece-label {
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 720px) {
+  .wear-pieces {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 20px;
+  }
+  .wear-piece {
+    width: 88px;
+  }
+  .wear-piece-label {
+    font-size: 0.84rem;
+  }
+}
+/* Rozbalený přehled: ráno / odpoledne / večer. */
+.wear-parts {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+}
+.wear-part {
+  display: grid;
+  grid-template-columns: 5.2rem auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+  padding: 10px 0 6px;
+  border-top: 1px solid var(--card-border);
+}
+.wear-part-when {
+  font-size: 0.9rem;
   font-weight: 600;
 }
-.wear-scale-stop.active {
-  opacity: 1;
-  color: var(--wear-accent);
-  background: color-mix(in srgb, var(--wear-accent) 14%, transparent);
+.wear-part-temp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 4.2rem;
+  font-size: 1.05rem;
 }
-.wear-scale-stop.active svg {
-  color: var(--wear-accent);
+.wear-temp {
+  font-variant-numeric: tabular-nums;
 }
-/* Hlavní „Zobrazit více" u oblečení – vzhled sdílí s .yr-more (hrana karty). */
-.wear-scales-more {
-  align-self: center;
-  margin: 12px auto 4px;
-  padding: 8px 18px;
-  border-radius: 999px;
-  border: 1px dashed var(--card-border);
-  background: var(--card);
-  color: var(--muted);
-  font-size: 0.85rem;
+.wear-rain {
+  color: var(--wi-rain);
   font-weight: 600;
+}
+.wear-wind {
+  color: var(--w);
+  font-weight: 600;
+}
+/* Pásma větru jsou laděná na tmavé pozadí – ve světlém je ztmavíme. */
+:root[data-theme="light"] .wear-wind {
+  color: color-mix(in srgb, var(--w) 68%, #000);
+}
+.wear-part-facts {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.wear-part-icons {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  /* Dotyková plocha 44 px, ale samotná ikonka lícuje s textem vlevo. */
+  margin-left: -9px;
+  color: var(--wear-accent);
+}
+.wear-mini {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
   cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s,
-    border-color 0.15s;
+}
+.wear-mini.on {
+  background: color-mix(in srgb, var(--wear-accent) 16%, transparent);
 }
 @media (hover: hover) {
-  .wear-scales-more:hover {
-    background: rgba(var(--ov-rgb), 0.09);
-    color: var(--text);
-    border-color: var(--accent);
+  .wear-mini:hover {
+    background: color-mix(in srgb, var(--wear-accent) 16%, transparent);
+  }
+}
+.wear-mini-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: var(--text);
+  color: var(--surface-0);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (min-width: 720px) {
+  .wear-part {
+    grid-template-columns: 6rem auto 13rem minmax(0, 1fr);
+    padding: 6px 0;
+  }
+  .wear-part-icons {
+    grid-column: 4;
+    margin-left: 0;
   }
 }
 
@@ -2727,7 +2624,6 @@ body::before {
 .wear-activity {
   display: inline-flex;
   gap: 3px;
-  margin: -4px 0 14px;
   padding: 3px;
   background: rgba(var(--ov-rgb), 0.05);
   border-radius: 999px;
@@ -2791,8 +2687,17 @@ body::before {
   border: 1px solid color-mix(in srgb, var(--bw-accent) 30%, transparent);
   margin: 0;
 }
+/* V kartě jen tichý řádek pod čarou, ať nepřebíjí oblečení. */
 .wear-card .bestwin {
-  margin-top: 12px;
+  margin-top: 18px;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--card-border);
+  border-radius: 0;
+  background: none;
+}
+.wear-card .wear-parts + .bestwin {
+  margin-top: 0;
 }
 .bestwin-bad {
   background: rgba(var(--ov-rgb), 0.04);
@@ -6085,6 +5990,11 @@ span.smart-hero-nowcast-btn {
   height: 20px;
   font-size: 0.78rem;
 }
+.mg-stat-v .mg-stat-unit {
+  display: inline;
+  font: inherit;
+  color: inherit;
+}
 .mg-stat-v {
   display: flex;
   flex: 1;
@@ -6196,6 +6106,41 @@ span.smart-hero-nowcast-btn {
   margin-left: 4px;
   vertical-align: -2px;
   color: #aebccf;
+}
+
+/* Mobil: dotyková plocha aspoň 44 × 44 px, ať se na hodnoty dobře klepe. */
+@media (max-width: 719.98px) {
+  .mg-stats,
+  .mg-stats.shrink {
+    --stat-tile-h: 44px;
+    gap: 6px;
+  }
+  .mg-stats .mg-stat,
+  .mg-stats.shrink .mg-stat {
+    padding: 2px 5px;
+    gap: 4px;
+    border-radius: 10px;
+  }
+  .mg-stat-btn {
+    background: rgba(var(--ov-rgb), 0.045);
+  }
+  .mg-stats .mg-stat-v strong,
+  .mg-stats.shrink .mg-stat-v strong {
+    font-size: 0.92rem;
+  }
+  /* V úzké dlaždici radši bez jednotky a názvu než useknutý text. */
+  @container (max-width: 100px) {
+    .mg-stat-v .mg-stat-unit,
+    .mg-stats .mg-stat-outfit .mg-stat-v > strong {
+      display: none;
+    }
+  }
+  @container (max-width: 68px) {
+    .mg-stats .mg-stat-v strong,
+    .mg-stats.shrink .mg-stat-v strong {
+      font-size: 0.8rem;
+    }
+  }
 }
 
 /* Široký displej: dvouřádkové popisky a větší dlaždice. */
@@ -7377,18 +7322,18 @@ html.radar-open body {
 }
 /* Mřížka „stat“ dlaždic meteogramu (kopíruje .mg-stats) */
 .skel-stats {
-  --stat-tile-h: 30px;
+  --stat-tile-h: 44px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
   grid-auto-rows: var(--stat-tile-h);
-  gap: 3px 4px;
+  gap: 6px;
   /* Stejné vnější okraje jako reálné .mg-stats, ať výška meteogram karty sedí. */
   margin: 2px 0 16px;
 }
 .skel-stat {
   min-width: 0;
   height: var(--stat-tile-h);
-  border-radius: 7px;
+  border-radius: 10px;
 }
 @media (min-width: 720px) {
   .skel-stats {
@@ -7551,17 +7496,12 @@ html.radar-open body {
 }
 .skel-wear-grid {
   display: flex;
-  gap: 10px;
-  overflow: hidden;
-  margin-left: calc(-1 * var(--card-px));
-  margin-right: calc(-1 * var(--card-px));
-  padding: 0 var(--card-px) 4px;
+  gap: 6px;
 }
 .skel-wear-item {
-  flex: 0 0 auto;
-  width: 92px;
-  height: 104px;
-  border-radius: 14px;
+  flex: 0 1 72px;
+  aspect-ratio: 1;
+  border-radius: 50%;
 }
 .skel-bestwin {
   height: 44px;

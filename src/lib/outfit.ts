@@ -271,3 +271,46 @@ export function outfitExtras(opts: {
   for (let i = 1; i <= headIdx; i++) out.push(HEAD_STOPS[i].kind);
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Celý outfit pro kartu „Co si vzít na sebe"
+// ---------------------------------------------------------------------------
+
+export interface OutfitPiece {
+  kind: ClothKind;
+  label: string;
+}
+
+/** Míra potřeby deště (0–100) pro osu RAIN_STOPS. Pár kapek neřešíme. */
+export function rainNeed(sum: number, prob: number, extreme = false): number {
+  if (extreme) return 95;
+  if (sum < 0.3) return 0;
+  return Math.max(prob, sum >= 3 ? 70 : 0);
+}
+
+/** Všechny kusy oblečení i doplňky pro danou (efektivní) pocitovou teplotu. */
+export function outfitPieces(opts: {
+  eff: number;
+  rain: number;
+  uv: number;
+  activity: Activity;
+}): OutfitPiece[] {
+  const { eff, rain, uv, activity } = opts;
+  const one = (value: number, stops: ScaleStop[]) => [
+    stops[activeIndex(value, stops)],
+  ];
+  // Kumulativní osy: bereme vše až po aktivní úroveň.
+  const upTo = (value: number, stops: ScaleStop[]) =>
+    stops.slice(1, activeIndex(value, stops) + 1);
+  return [
+    ...one(eff, TOP_STOPS),
+    ...one(eff, JACKET_STOPS),
+    ...one(eff, BOTTOM_STOPS),
+    ...one(eff, activity === "run" ? BOOTS_STOPS_RUN : BOOTS_STOPS),
+    ...upTo(eff, HEAD_STOPS),
+    ...one(rain, RAIN_STOPS),
+    ...upTo(uv, SUN_STOPS),
+  ]
+    .filter((s) => s.kind !== "none")
+    .map(({ kind, label }) => ({ kind, label }));
+}

@@ -45,6 +45,7 @@ import { TIER_COLOR, TIER_LABEL, tempTier } from "../lib/tiers";
 import { useStoredState } from "../lib/useStoredState";
 import { describeWeather } from "../lib/weatherCodes";
 import type { DailyPoint, HourlyPoint } from "../types";
+import { windBandColor } from "../lib/condColor";
 import { ClothIcon } from "./ClothIcon";
 import WeatherIcon from "./WeatherIcon";
 
@@ -4359,7 +4360,8 @@ function StatReadout({
         setCols(bestStatCols(count, maxCols));
         return;
       }
-      const min = shrinkMode ? 52 : 60;
+      // Na mobilu radši víc řádků než malé dlaždice – musí se dobře klepat.
+      const min = 72;
       const maxCols = Math.max(1, Math.floor((w + gap) / (min + gap)));
       setCols(bestStatCols(count, maxCols));
     };
@@ -4642,7 +4644,8 @@ function StatTile({
           <PressureGlyph />
           <div className="mg-stat-v">
             <strong>
-              {Math.round(p.pressure)} hPa{" "}
+              {Math.round(p.pressure)}
+              <span className="mg-stat-unit"> hPa</span>{" "}
               <PressureTrend delta={pressureDelta} />
             </strong>
             <span>{tr("tlak")}</span>
@@ -4724,14 +4727,6 @@ function uvBandColor(uv: number): string {
   if (uv >= 8) return "#d94ea6";
   if (uv >= 6) return "#ff6b6b";
   if (uv >= 3) return "#f0a33c";
-  return "#5bd99a";
-}
-// Barva větru podle síly (m/s) – stejné prahy jako WIND_BANDS.
-function windBandColor(ms: number): string {
-  if (!Number.isFinite(ms)) return "#5bd99a";
-  if (ms >= 15) return "#d94ea6";
-  if (ms >= 10) return "#ff6b6b";
-  if (ms >= 5) return "#f0a33c";
   return "#5bd99a";
 }
 // Prahy jednotlivých pásem (spodní hranice) + krátký popis.

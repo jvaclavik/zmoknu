@@ -72,7 +72,6 @@ export default function Webcams({ lat, lon }: Props) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
       >
-        <CamIcon />
         <span className="details-title">{tr("Webkamery v okolí")}</span>
         {loaded && cams.length > 0 && (
           <span className="webcams-count">{cams.length}</span>

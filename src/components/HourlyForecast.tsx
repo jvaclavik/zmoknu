@@ -7,6 +7,7 @@ import {
   locDate,
   zonedNow,
 } from "../lib/format";
+import { precipOpacity } from "../lib/condColor";
 import { tempColor } from "../lib/tempColor";
 import { tr } from "../lib/i18n";
 import { useStoredState } from "../lib/useStoredState";
@@ -58,12 +59,6 @@ interface DetailRow {
 }
 
 type DetailStep = 1 | 4 | 6;
-
-// Průhlednost textu srážek podle pravděpodobnosti deště (vyšší šance = sytější).
-function precipOpacity(prob: number): number {
-  if (prob <= 0) return 0.6;
-  return 0.3 + 0.7 * (Math.min(100, prob) / 100);
-}
 
 // Reprezentativní počasí úseku: přednostně hodina s nejvíc srážkami,
 // jinak nejvýraznější (nejvyšší) kód počasí.
