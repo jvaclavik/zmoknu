@@ -2949,6 +2949,45 @@ body::before {
   box-shadow: inset 2px 0 0 var(--accent-warm);
 }
 
+/* ---- Stav sněhu ---- */
+.snow-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.snow-depth {
+  flex-shrink: 0;
+  font-size: 2.3rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.snow-depth small {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.snow-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+.snow-text > strong {
+  font-size: 1rem;
+}
+.snow-when {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.snow-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px;
+}
+
 /* ---- Webkamery v okolí ---------------------------------------------------- */
 .webcams-card {
   padding: 0;

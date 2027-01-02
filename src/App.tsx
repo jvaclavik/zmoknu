@@ -26,6 +26,7 @@ import HourlyForecast from "./components/HourlyForecast";
 import InstallHint from "./components/InstallHint";
 import LocationArrowGlyph from "./components/LocationArrowGlyph";
 import Meteogram from "./components/Meteogram";
+import SnowCard from "./components/SnowCard";
 import NotifySettings from "./components/NotifySettings";
 import RadarErrorBoundary from "./components/RadarErrorBoundary";
 import ReloadPrompt from "./components/ReloadPrompt";
@@ -74,6 +75,7 @@ const HourlyForecastMemo = memo(HourlyForecast);
 const WhatToWearMemo = memo(WhatToWear);
 const SmartSummaryMemo = memo(SmartSummary);
 const BioForecastMemo = memo(BioForecast);
+const SnowCardMemo = memo(SnowCard);
 const DayDetailsMemo = memo(DayDetails);
 const WeatherAlertsMemo = memo(WeatherAlerts);
 const WebcamsMemo = memo(Webcams);
@@ -196,6 +198,7 @@ const WIDGET_DEFS: WidgetDef[] = [
   { id: "summary", label: "Souhrn" },
   { id: "meteogram", label: "Meteogram" },
   { id: "wear", label: "Co na sebe" },
+  { id: "snow", label: "Stav sněhu" },
   { id: "outlook", label: "Výhled" },
   { id: "climate", label: "Počasí během roku" },
   { id: "webcams", label: "Webkamery" },
@@ -1932,6 +1935,14 @@ export default function App() {
                       date={viewDate}
                     />
                   ) : null,
+                snow: dayHasData ? (
+                  <SnowCardMemo
+                    hourly={forecast.hourly}
+                    date={viewDate}
+                    utcOffset={forecast.utcOffsetSeconds}
+                    elevation={forecast.elevation}
+                  />
+                ) : null,
                 outlook: (
                   <HourlyForecastMemo
                     hourly={forecast.hourly}

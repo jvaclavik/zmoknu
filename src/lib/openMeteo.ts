@@ -1,5 +1,6 @@
 import type { Forecast, GeoLocation } from "../types";
 import { getLang } from "./i18n";
+import { joinSnowDepth } from "./snow";
 
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
@@ -225,6 +226,8 @@ export async function fetchForecast(
       "cape",
       "uv_index",
       "uv_index_clear_sky",
+      "snowfall",
+      "snow_depth",
       "is_day",
     ].join(","),
     daily: [
@@ -290,6 +293,9 @@ export async function fetchForecast(
   // Ostatní hodnoty (pravděpodobnost, teploty, oblačnost, UV) jsou z best_match.
   // Při ručně zvoleném modelu ale respektujeme jeho vlastní srážky (nepřepisujeme).
   if (!useModel) {
+    // Výšku sněhu v best_match lepí Open-Meteo z modelů natvrdo (skoky o desítky
+    // cm). Plynulou řadu doplní applyHourlyPrecip, bez ní radši nic neukážeme.
+    for (const p of hourly) p.snowDepth = NaN;
     try {
       await applyHourlyPrecip(lat, lon, pastDays, hourly, daily);
     } catch {
@@ -343,6 +349,7 @@ function pickByPriority(
   return null;
 }
 
+// Kromě srážek doplní i výšku sněhu (viz joinSnowDepth).
 // Přepíše hodinové i denní úhrny srážek hodnotami z hodinových modelů
 // (ICON-D2 → ICON-EU → ECMWF). Vše stáhneme jedním requestem (více modelů),
 // Open-Meteo přidá k názvům proměnných příponu modelu. Co žádný model nemá,
@@ -357,7 +364,7 @@ async function applyHourlyPrecip(
   const params = new URLSearchParams({
     latitude: lat.toString(),
     longitude: lon.toString(),
-    hourly: "precipitation",
+    hourly: "precipitation,snow_depth",
     daily: "precipitation_sum",
     timezone: "auto",
     forecast_days: "16",
@@ -389,6 +396,20 @@ async function applyHourlyPrecip(
     const v = hMap.get(p.time);
     if (v != null) p.precipitation = v;
   }
+
+  const at = new Map(hTimes.map((t, i) => [t, i]));
+  const depths = joinSnowDepth(
+    PRECIP_MODELS.map((m) =>
+      hourly.map((p) => {
+        const v = hSrc[`snow_depth_${m}`]?.[at.get(p.time) ?? -1];
+        return v == null ? null : Number(v) * 100;
+      })
+    ),
+    hourly.map((p) => p.temperature)
+  );
+  hourly.forEach((p, i) => {
+    p.snowDepth = depths[i];
+  });
 
   const dTimes = (d.daily?.time as string[]) ?? [];
   const dSrc = (d.daily ?? {}) as Record<string, (number | null)[]>;
@@ -435,6 +456,8 @@ export async function fetchModelSeries(
   }>(`${FORECAST_URL}?${params.toString()}`, "Nepodařilo se načíst modely.");
   const times = (data.hourly?.time as string[]) ?? [];
   const src = (data.hourly ?? {}) as Record<string, (number | null)[]>;
+  // Výšku sněhu vrací API v metrech, v appce všude počítáme v cm.
+  const scale = hourlyVar === "snow_depth" ? 100 : 1;
 
   return models.map((m) => {
     const byTime = new Map<string, number>();
@@ -446,7 +469,7 @@ export async function fetchModelSeries(
       for (let i = 0; i < times.length; i++) {
         const v = arr[i];
         if (v != null && !Number.isNaN(Number(v)))
-          byTime.set(times[i], Number(v));
+          byTime.set(times[i], Number(v) * scale);
       }
     }
     return { model: m, byTime };
@@ -487,6 +510,8 @@ function mapHourly(h: RawForecast["hourly"]) {
       uvIndexClearSky: h.uv_index_clear_sky
         ? Number(h.uv_index_clear_sky[i])
         : NaN,
+      snowfall: num(h.snowfall?.[i]),
+      snowDepth: num(h.snow_depth?.[i]) * 100,
       isDay: Number(h.is_day[i]) === 1,
     });
   }

@@ -44,6 +44,10 @@ export interface HourlyPoint {
   cape: number;
   uvIndex: number;
   uvIndexClearSky: number;
+  /** Nový sníh za hodinu (cm). Starší uložené předpovědi ho nemají. */
+  snowfall?: number;
+  /** Výška sněhu na zemi (cm). NaN/null = model ji nedodává. */
+  snowDepth?: number;
   isDay: boolean;
 }
 

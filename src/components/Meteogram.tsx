@@ -46,6 +46,7 @@ import {
 import { tempColor } from "../lib/tempColor";
 import { isLightPalette } from "../lib/themeState";
 import { TIER_COLOR, TIER_LABEL, tempTier } from "../lib/tiers";
+import { fmtSnow, hasSnow } from "../lib/snow";
 import { useStoredState } from "../lib/useStoredState";
 import { describeWeather } from "../lib/weatherCodes";
 import type { DailyPoint, HourlyPoint } from "../types";
@@ -114,6 +115,7 @@ const TAB_OM_VAR: Record<Tab, string> = {
   pressure: "surface_pressure",
   uv: "uv_index",
   outfit: "apparent_temperature",
+  snow: "snow_depth",
 };
 
 type Tab =
@@ -126,13 +128,15 @@ type Tab =
   | "dewpoint"
   | "pressure"
   | "uv"
-  | "outfit";
+  | "outfit"
+  | "snow";
 
 const ALL_TABS: Tab[] = [
   "temp",
   "feels",
   "outfit",
   "precip",
+  "snow",
   "wind",
   "uv",
   "cloud",
@@ -329,6 +333,7 @@ const TAB_LABEL: Record<Tab, string> = {
   pressure: "Tlak",
   uv: "UV index",
   outfit: "Oblečení",
+  snow: "Sníh",
 };
 
 // Krátké vysvětlivky – k čemu je dobré danou veličinu sledovat.
@@ -350,9 +355,11 @@ const TAB_INFO: Record<Tab, string> = {
   uv: "Intenzita UV záření ze slunce. Vrcholí kolem poledne. Od hodnoty 3 se doporučuje ochrana (krém, brýle), od 6 je vysoká a od 8 velmi vysoká.",
   outfit:
     "Co si vzít na sebe hodinu po hodině. Osa je pocitová teplota upravená podle aktivity (v pohybu je člověku tepleji), čárkované linky ukazují, kdy se doporučení mění.",
+  snow: "Výška sněhu na zemi (cm) a nahoře nový sníh po hodinách s denním součtem. Je to odhad modelu, v terénu se může lišit.",
 };
 
-const DEFAULT_PINNED: Record<Tab, boolean> = {
+// Sníh tu není schválně: dokud si ho uživatel nenastaví, ukáže se sám, když leží.
+const DEFAULT_PINNED: Partial<Record<Tab, boolean>> = {
   temp: true,
   feels: false,
   precip: true,
@@ -580,6 +587,7 @@ const LEGEND_VAL_CH: Record<Tab, number> = {
   precip: 8,
   wind: 7,
   uv: 3,
+  snow: 7,
   cloud: 5,
   humidity: 5,
   pressure: 8,
@@ -604,6 +612,8 @@ function formatLegendValue(tab: Tab, v: number): string {
       return `${Math.round(v)} %`;
     case "pressure":
       return `${Math.round(v)} hPa`;
+    case "snow":
+      return `${fmtSnow(v)} cm`;
     case "uv":
       return `${Math.round(v)}`;
     case "outfit":
@@ -661,7 +671,10 @@ function ModelLegendValue({
 }
 
 /** Starší nastavení (jeden graf / „Více meteogramů současně") převedeme. */
-function legacyLayout(): { fixed: Tab[]; stats: Record<Tab, boolean> } {
+function legacyLayout(): {
+  fixed: Tab[];
+  stats: Partial<Record<Tab, boolean>>;
+} {
   const read = (key: string): unknown => {
     try {
       return JSON.parse(localStorage.getItem(key) ?? "null");
@@ -726,7 +739,7 @@ function useTabOpts() {
 }
 
 /** Které grafy jsou vidět nastálo a které hodnoty se ukazují nad nimi. */
-function useMeteogramLayout() {
+function useMeteogramLayout(hourly: HourlyPoint[]) {
   const [tabOrderRaw, setTabOrder] = useStoredState<Tab[]>(
     "zmoknu.mgTabOrder",
     ALL_TABS
@@ -735,7 +748,7 @@ function useMeteogramLayout() {
     "zmoknu.mgFixed",
     LEGACY_LAYOUT.fixed
   );
-  const [stats, setStats] = useStoredState<Record<Tab, boolean>>(
+  const [stats, setStats] = useStoredState<Partial<Record<Tab, boolean>>>(
     "zmoknu.mgStats",
     LEGACY_LAYOUT.stats
   );
@@ -749,8 +762,10 @@ function useMeteogramLayout() {
     if (!fixed.includes(t)) setFixed([...fixed, t]);
     else if (fixed.length > 1) setFixed(fixed.filter((x) => x !== t));
   };
-  const toggleStat = (t: Tab) => setStats({ ...stats, [t]: !stats[t] });
-  return { tabOrder, setTabOrder, fixed, toggleFixed, stats, toggleStat };
+  const snowy = useMemo(() => hasSnow(hourly), [hourly]);
+  const statOn = (t: Tab) => stats[t] ?? (t === "snow" && snowy);
+  const toggleStat = (t: Tab) => setStats({ ...stats, [t]: !statOn(t) });
+  return { tabOrder, setTabOrder, fixed, toggleFixed, statOn, toggleStat };
 }
 
 export function MeteogramBody({
@@ -785,8 +800,8 @@ export function MeteogramBody({
   const needsNowTick = parts === "all" || parts === "plot" || parts === "head";
   const needsPlotUi = needsPlotSeries;
   const needsIconStrip = needsPlotUi || parts === "head";
-  const { tabOrder, setTabOrder, fixed, toggleFixed, stats, toggleStat } =
-    useMeteogramLayout();
+  const { tabOrder, setTabOrder, fixed, toggleFixed, statOn, toggleStat } =
+    useMeteogramLayout(hourly);
   const chartTab = fixedTab ?? openTabs?.[0] ?? fixed[0];
   const shownTabs = openTabs ?? [chartTab];
   const [compareModels, setCompareModels] = useStoredState<string[]>(
@@ -983,6 +998,7 @@ export function MeteogramBody({
 
   const isCloud = chartTab === "cloud";
   const isPrecip = chartTab === "precip";
+  const isSnow = chartTab === "snow";
   const onlyCloud = shownTabs.every((t) => t === "cloud");
   const isCompactPlot = multiMode && parts === "plot";
   // Jediný graf v zásobníku (dočasně zobrazený) dostane plnou výšku.
@@ -991,8 +1007,8 @@ export function MeteogramBody({
   const layoutTopPad = isCompactPlot ? 24 : TOP_PAD;
   const layoutMiniH = isCompactPlot ? 26 : MINI_H;
   const layoutCurveBottom = isCompactPlot ? layoutH - 4 : CURVE_BOTTOM;
-  // Bez pruhu srážek připadne jeho místo křivce.
-  const layoutCurveTop = showRain ? layoutTopPad + layoutMiniH : layoutTopPad;
+  // Bez pruhu srážek (u sněhu nového sněhu) připadne jeho místo křivce.
+  const layoutCurveTop = showRain || isSnow ? layoutTopPad + layoutMiniH : layoutTopPad;
   const layoutPrecipBaseline = layoutH - 4;
   // Svislé linky („teď", kurzor) a denní pruhy vedeme v zásobníku grafů
   // přes celou výšku dlaždice, ať na sebe grafy navazují bez mezer a
@@ -1780,6 +1796,14 @@ export function MeteogramBody({
 
   // Osa Y musí pojmout i normál (pásmo min–max), ať čára nevyjede z grafu.
   const series = useMemo(() => {
+    if (isSnow && modelSeries.length) {
+      // Modely se ve výšce sněhu liší i několikanásobně.
+      let { max } = baseSeries;
+      for (const ms of modelSeries)
+        for (const p of points)
+          max = Math.max(max, (ms.byTime.get(p.time) ?? 0) * 1.1);
+      return { ...baseSeries, max };
+    }
     if (!normalData) return baseSeries;
     let { min, max } = baseSeries;
     for (const arr of [normalData.min, normalData.max]) {
@@ -1791,7 +1815,7 @@ export function MeteogramBody({
       }
     }
     return { ...baseSeries, min, max };
-  }, [baseSeries, normalData]);
+  }, [baseSeries, normalData, isSnow, modelSeries, points]);
 
   const precipBars = useMemo(() => {
     const bars: {
@@ -1965,6 +1989,25 @@ export function MeteogramBody({
     return buildLine(series.primary);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsPlotSeries, series, points.length, pph]);
+
+  // Plocha pod výškou sněhu, zvlášť pro každý souvislý úsek dat.
+  const snowArea = useMemo(() => {
+    if (!needsPlotSeries || !isSnow || !pph) return "";
+    let d = "";
+    let start = -1;
+    for (let i = 0; i <= series.primary.length; i++) {
+      const v = series.primary[i];
+      if (Number.isFinite(v)) {
+        d += `${start < 0 ? `M ${x(i)} ${layoutCurveBottom} L` : "L"} ${x(i)} ${yCurve(v)} `;
+        if (start < 0) start = i;
+      } else if (start >= 0) {
+        d += `L ${x(i - 1)} ${layoutCurveBottom} Z `;
+        start = -1;
+      }
+    }
+    return d.trim();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsPlotSeries, isSnow, series, pph, layoutCurveBottom, layoutCurveTop]);
 
   const secondaryPath = useMemo(() => {
     if (!needsPlotSeries || !series.secondary || !pph) return "";
@@ -2374,7 +2417,9 @@ export function MeteogramBody({
       : 0;
   const valueLabelList = useMemo(() => {
     if (chartTab === "outfit") return [];
-    const all = valueLabels(points, labelValues, minGapHours);
+    // Výška sněhu se mění pomalu, hustší popisky by opakovaly totéž číslo.
+    const gap = isSnow ? Math.max(8, minGapHours) : minGapHours;
+    const all = valueLabels(points, labelValues, gap);
     if (!rightLegendPad || width <= 0 || points.length === 0) return all;
     const px = width / points.length;
     return all.filter((e) => (e.i + 0.5) * px < width - rightLegendPad);
@@ -2982,7 +3027,7 @@ export function MeteogramBody({
                             <label className="mg-view-check">
                               <input
                                 type="checkbox"
-                                checked={!!stats[t]}
+                                checked={statOn(t)}
                                 onChange={() => toggleStat(t)}
                                 aria-label={`${label}: ${tr("Hodnota")}`}
                               />
@@ -3607,6 +3652,55 @@ export function MeteogramBody({
                   );
                 })}
 
+              {/* nový sníh: hodinové sloupce nahoře, pod nimi součet za den */}
+              {pph > 0 &&
+                isSnow &&
+                (() => {
+                  const scale = Math.max(
+                    1,
+                    ...points.map((p) => p.snowfall || 0)
+                  );
+                  const maxH = layoutMiniH - 16;
+                  return (
+                    <>
+                      {points.map((p, i) =>
+                        p.snowfall ? (
+                          <rect
+                            key={p.time}
+                            x={i * pph + pph * 0.08}
+                            y={layoutTopPad}
+                            width={pph * 0.84}
+                            height={Math.max(
+                              2,
+                              Math.pow(p.snowfall / scale, 0.6) * maxH
+                            )}
+                            rx="2"
+                            fill={series.stroke}
+                          />
+                        ) : null
+                      )}
+                      {dayBands.map((b) => {
+                        const sum = points
+                          .slice(b.startI, b.endI + 1)
+                          .reduce((a, p) => a + (p.snowfall || 0), 0);
+                        if (sum < 1 || (b.endI - b.startI + 1) * pph < 34)
+                          return null;
+                        return (
+                          <text
+                            key={b.dateStr}
+                            x={(x(b.startI) + x(b.endI)) / 2}
+                            y={layoutTopPad + maxH + 11}
+                            className="mg-precip-mini-val"
+                            textAnchor="middle"
+                          >
+                            +{fmtSnow(sum)} cm
+                          </text>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+
               {/* hodnoty u malého pruhu – hlavně u pravděpodobnějších srážek */}
               {pph > 0 &&
                 showRain &&
@@ -3797,6 +3891,9 @@ export function MeteogramBody({
                         </g>
                       );
                     })}
+                    {snowArea && (
+                      <path d={snowArea} fill={`url(#${gradId("grad-primary")})`} />
+                    )}
                     {chartTab === "outfit" &&
                       outfitZones.map((z) =>
                         z.boundary != null ? (
@@ -4044,7 +4141,7 @@ export function MeteogramBody({
           selected={soloTab ?? null}
           onTab={onStat}
           pressureDelta={pressureDelta}
-          visible={(t) => !!stats[t] || soloTab === t}
+          visible={(t) => statOn(t) || soloTab === t}
           range={null}
           shrinkMode
         />
@@ -4147,7 +4244,7 @@ export function MeteogramBody({
         selected={soloTab ?? null}
         onTab={onStat}
         pressureDelta={pressureDelta}
-        visible={(t) => !!stats[t] || soloTab === t}
+        visible={(t) => statOn(t) || soloTab === t}
         range={spreadRangeAt ? spreadRangeAt(ci) : null}
         rangeTab={chartTab}
       />
@@ -4314,7 +4411,7 @@ export default function Meteogram(props: Props) {
     props.activeDate || todayStr,
     viewDays
   );
-  const { fixed } = useMeteogramLayout();
+  const { fixed } = useMeteogramLayout(props.hourly);
   const { rainOn } = useTabOpts();
   const multi = fixed.length > 1;
   const [cursor, setCursor] = useState(0);
@@ -4542,6 +4639,8 @@ function bestStatCols(count: number, maxCols: number): number {
   let bestScore = Infinity;
   for (let c = 1; c <= cap; c++) {
     const rows = Math.ceil(count / c);
+    // Prvočíselné počty (5, 7) by jinak skončily v jediném sloupci pod sebou.
+    if (rows > Math.ceil(count / cap) + 1) continue;
     const waste = c * rows - count;
     const lastRow = count - c * (rows - 1);
     const skinnyLast = rows > 1 && lastRow < Math.max(2, Math.ceil(c * 0.55));
@@ -4771,6 +4870,31 @@ function StatTile({
             </strong>
             <span>
               {tr("srážky ({prob} %)", { prob: p.precipitationProbability })}
+            </span>
+          </div>
+        </button>
+      );
+    case "snow":
+      return (
+        <button
+          type="button"
+          className={`mg-stat mg-stat-btn ${isOn ? "active" : ""}`}
+          onClick={() => onTab("snow")}
+          aria-pressed={isOn}
+          title={tr("Zobrazit graf sněhu")}
+        >
+          <SnowGlyph />
+          <div className="mg-stat-v">
+            <strong>
+              {fmtSnow(p.snowDepth)}
+              <span className="mg-stat-unit"> cm</span>
+            </strong>
+            <span>
+              {p.snowfall
+                ? tr("sníh (+{n} cm/h)", {
+                    n: p.snowfall < 0.1 ? "<0.1" : p.snowfall.toFixed(1),
+                  })
+                : tr("sníh")}
             </span>
           </div>
         </button>
@@ -5015,6 +5139,8 @@ function TabGlyph({ tab }: { tab: Tab }) {
       return <PersonGlyph />;
     case "precip":
       return <RainGlyph />;
+    case "snow":
+      return <SnowGlyph />;
     case "wind":
       return <WindGlyph />;
     case "cloud":
@@ -5047,6 +5173,26 @@ function ShirtGlyph() {
       aria-hidden="true"
     >
       <path d="M9 3.5 4.5 6l1.8 3.4L8 8.4V20h8V8.4l1.7 1L19.5 6 15 3.5c-1 1.9-5 1.9-6 0z" />
+    </svg>
+  );
+}
+
+function SnowGlyph() {
+  return (
+    <svg
+      className="mg-glyph"
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" />
+      <path d="M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5" />
     </svg>
   );
 }
@@ -5549,6 +5695,19 @@ function buildSeries(
       stroke: "#3b9bff",
       fill: "#3b9bff",
       fmt: (v) => `${fmtPrecip(v)} mm`,
+    };
+  }
+  if (tab === "snow") {
+    const depth = points.map((p) => p.snowDepth ?? NaN);
+    // Od nuly a aspoň do 5 cm, ať poprašek nevypadá jako závěj.
+    const hi = Math.max(0, ...depth.filter((v) => Number.isFinite(v)));
+    return {
+      primary: depth,
+      min: 0,
+      max: Math.max(5, hi * 1.12),
+      stroke: "#6fb4f0",
+      fill: "#6fb4f0",
+      fmt: (v) => fmtSnow(v),
     };
   }
   if (tab === "wind") {

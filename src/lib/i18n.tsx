@@ -250,6 +250,46 @@ const EN: Record<string, string> = {
   "Zobrazit graf pocitové teploty": "Show feels-like chart",
   "Zobrazit graf srážek": "Show precipitation chart",
   "Zobrazit graf větru": "Show wind chart",
+  "Zobrazit graf sněhu": "Show snow chart",
+  sníh: "snow",
+  "sníh (+{n} cm/h)": "snow (+{n} cm/h)",
+  "Výška sněhu na zemi (cm) a nahoře nový sníh po hodinách s denním součtem. Je to odhad modelu, v terénu se může lišit.":
+    "Snow depth on the ground (cm), with hourly new snow and daily totals at the top. It’s a model estimate and may differ on site.",
+  // Stav sněhu
+  "Stav sněhu": "Snow conditions",
+  "Odkud je stav sněhu": "Where snow conditions come from",
+  "Výška sněhu je odhad předpovědního modelu, ne měření. Na hřebenech, v závětří a na sjezdovkách může být výrazně jiná.":
+    "Snow depth is a forecast model estimate, not a measurement. It can be very different on ridges, in sheltered spots and on ski slopes.",
+  "Jestli je sníh prašan, mokrý nebo zmrzlý, odhadujeme z teplot a nového sněhu za posledních 24 hodin. Nejde o lavinovou předpověď.":
+    "Whether the snow is powdery, wet or frozen is estimated from temperatures and new snow over the last 24 hours. This is not an avalanche forecast.",
+  "Výška není známá": "Depth unknown",
+  "Zvolený model výšku sněhu nedodává, jen nový sníh.":
+    "The selected model doesn’t provide snow depth, only new snow.",
+  "Nový za 24 h": "New in 24 h",
+  "Napadne do 3 dnů": "New in next 3 days",
+  "Výška za 3 dny": "Depth in 3 days",
+  "beze změny": "no change",
+  "Nejvíc v předpovědi": "Forecast peak",
+  "Bez sněhu": "No snow",
+  "Na zemi teď sníh neleží.": "There’s no snow on the ground.",
+  Poprašek: "Dusting",
+  "Sníh sotva zakrývá zem.": "Snow barely covers the ground.",
+  "Mokrý, taje": "Wet, melting",
+  "Je nad nulou, sníh těžkne a ubývá.":
+    "It’s above freezing, so the snow is getting heavy and melting.",
+  Prašan: "Powder",
+  "Čerstvý a suchý, napadl v mrazu.": "Fresh and dry, it fell below freezing.",
+  Čerstvý: "Fresh",
+  "Za poslední den napadl nový sníh.": "New snow fell over the last day.",
+  "Zmrzlý, tvrdý": "Frozen, hard",
+  "Přes den povolil a znovu zmrzl, může klouzat.":
+    "It thawed and froze again, so it may be slippery.",
+  Vlhký: "Damp",
+  "Teplota je kolem nuly, sníh se lepí.":
+    "It’s around freezing, so the snow is sticky.",
+  Ulehlý: "Settled",
+  "Drží mráz a nového sněhu moc nepřibylo.":
+    "It’s staying below freezing with little new snow.",
   "Zobrazit graf oblačnosti": "Show cloud cover chart",
   "Zobrazit graf vlhkosti": "Show humidity chart",
   "Zobrazit graf rosného bodu": "Show dew point chart",
